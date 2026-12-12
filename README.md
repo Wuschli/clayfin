@@ -36,3 +36,25 @@ Episodes have buttons for the previous and next episode.
 The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
 Controller: D-pad, A, B, Start.
+
+## On the TV (Debian 13)
+
+Packages:
+
+    sudo apt install \
+      ca-certificates curl xz-utils git build-essential pkg-config cmake \
+      meson ninja-build nasm python3-jinja2 glslang-dev libdrm-dev \
+      libgbm-dev libudev-dev libegl-dev libgles-dev libva-dev \
+      libdisplay-info-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
+      libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
+      libswresample-dev libswscale-dev libass-dev libfreetype-dev \
+      libfontconfig-dev
+
+Zig 0.16 comes from ziglang.org. Debian's SDL is too old, so it is built as well:
+
+    ./build-sdl.sh && ./build-mpv.sh
+    PKG_CONFIG_PATH=$PWD/mpv-next/lib/pkgconfig zig build -Doptimize=ReleaseSafe
+    sudo deploy/install.sh
+
+That installs to `/opt/clayfin`, settings live in `/etc/clayfin`. `clayfin.service` runs as user `tv`.
+`clayfin-power.service` starts it with the power key of the remote; `quit: [Q, Power]` in `keys.yml` ends it.

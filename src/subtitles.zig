@@ -133,12 +133,13 @@ fn validLength(s: []const u8) usize {
     return if (std.unicode.utf8ValidateSlice(s[0..n])) n else 0;
 }
 
-/// `height` is the space above the controls.
-pub fn layout(w: f32, height: f32) void {
+/// `height` is the space above the controls, `s` the size of a unit.
+pub fn layout(w: f32, height: f32, s: f32) void {
     const entry = menu orelse return;
-    const row_h = 44;
-    const pad = 8;
-    const panel_w = @min(w, 560);
+    const row_h = 44 * s;
+    const pad = 8 * s;
+    const p: u16 = @intFromFloat(pad);
+    const panel_w = @min(w, 560 * s);
     const total = count + 1;
     const fits: usize = @intFromFloat(@max((height - 2 * pad) / row_h, 1));
     const visible = @min(fits, total);
@@ -146,21 +147,21 @@ pub fn layout(w: f32, height: f32) void {
 
     var fba = std.heap.FixedBufferAllocator.init(&frame_buf);
     const chosen = current();
-    var panel = ui.box(panel_w, @as(f32, @floatFromInt(visible)) * row_h + 2 * pad, ui.panel, 12);
+    var panel = ui.box(panel_w, @as(f32, @floatFromInt(visible)) * row_h + 2 * pad, ui.panel, 12 * s);
     panel.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
-    panel.layout.padding = .{ .left = pad, .right = pad, .top = pad, .bottom = pad };
+    panel.layout.padding = .{ .left = p, .right = p, .top = p, .bottom = p };
     ui.open(panel);
     for (first..first + visible) |i| {
         const inner = panel_w - 2 * pad;
-        var row = ui.box(inner, row_h, if (i == entry) ui.accent else ui.none, 8);
+        var row = ui.box(inner, row_h, if (i == entry) ui.accent else ui.none, 8 * s);
         row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
-        row.layout.padding.left = 16;
-        row.layout.childGap = 14;
+        row.layout.padding.left = @intFromFloat(16 * s);
+        row.layout.childGap = @intFromFloat(14 * s);
         ui.open(row);
         // A dot marks the current choice.
-        ui.leaf(ui.box(10, 10, if (i == chosen) ui.white else ui.none, 5));
+        ui.leaf(ui.box(10 * s, 10 * s, if (i == chosen) ui.white else ui.none, 5 * s));
         const label = if (i == 0) "Off" else tracks[i - 1].label();
-        ui.text(fit(fba.allocator(), label, 20, inner - 56), 20, ui.white);
+        ui.text(fit(fba.allocator(), label, 20 * s, inner - 56 * s), 20 * s, ui.white);
         ui.close();
     }
     ui.close();

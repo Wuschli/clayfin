@@ -1,0 +1,29 @@
+[Unit]
+Description=Clayfin, Jellyfin client on the TV
+After=systemd-user-sessions.service network-online.target sound.target
+Wants=network-online.target
+Conflicts=tv-kiosk.service getty@tty7.service
+
+[Service]
+User=tv
+Group=tv
+# Opens a session, which provides XDG_RUNTIME_DIR for PipeWire.
+PAMName=login
+# An own console, so key presses do not end up in a login prompt.
+TTYPath=/dev/tty7
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVTDisallocate=yes
+
+Environment=LD_LIBRARY_PATH=/opt/clayfin/lib
+ExecStartPre=-+/usr/local/bin/tv-hdmi-power.sh on
+ExecStartPre=+/usr/bin/chvt 7
+ExecStart=/opt/clayfin/bin/tv --drm --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml
+ExecStopPost=-+/usr/local/bin/tv-hdmi-power.sh off
+
+# SIGTERM quits cleanly and still reports the position to Jellyfin.
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=3

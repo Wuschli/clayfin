@@ -8,7 +8,7 @@ keyboard:
   back: [Escape, Backspace, AC Back]
   fullscreen: [F]
   play_pause: [Space]
-  quit: [Q]
+  quit: [Q, Power]
 gamepad:
   up: [dpup]
   down: [dpdown]

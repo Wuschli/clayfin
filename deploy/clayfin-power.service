@@ -1,0 +1,12 @@
+[Unit]
+Description=Start Clayfin with the power key of the remote
+# The old listener reacts to the same key.
+Conflicts=power-key-start.service
+
+[Service]
+ExecStart=/opt/clayfin/bin/power-key.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

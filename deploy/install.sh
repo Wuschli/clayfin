@@ -1,0 +1,23 @@
+#!/bin/sh
+# Installs the finished build. Run as root from the project directory.
+# Starts and enables nothing; existing settings in /etc/clayfin are kept.
+set -eu
+[ -x zig-out/bin/tv ] || { echo "build first" >&2; exit 1; }
+
+install -d /opt/clayfin/bin /opt/clayfin/lib
+install -m 755 zig-out/bin/tv deploy/power-key.sh /opt/clayfin/bin/
+cp -P mpv-next/lib/*.so* /opt/clayfin/lib/
+chown -R root:root /opt/clayfin
+
+install -d /etc/clayfin
+[ -e /etc/clayfin/keys.yml ] || install -m 644 keys.yml /etc/clayfin/
+if [ ! -e /etc/clayfin/config.yml ]; then
+    if [ -e config.yml ]; then
+        install -m 640 -o root -g tv config.yml /etc/clayfin/
+    else
+        echo "note: put your login into /etc/clayfin/config.yml (root:tv, mode 640)"
+    fi
+fi
+
+install -m 644 deploy/clayfin.service deploy/clayfin-power.service /etc/systemd/system/
+systemctl daemon-reload

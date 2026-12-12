@@ -7,6 +7,9 @@ zig-pkg/
 /mpv-next/
 *.log
 
+# SDL, fetched by build-sdl.sh
+/sdl/
+
 # Holds the Jellyfin password
 /config.yml
 

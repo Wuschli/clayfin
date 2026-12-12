@@ -82,28 +82,28 @@ fn moveFocus(step: i32) void {
     }
 }
 
-fn drawButton(button: Button) void {
+fn drawButton(button: Button, s: f32) void {
     const focused = row == .buttons and selected == button;
-    var d = ui.box(52, 52, if (focused) ui.accent else ui.dim, 26);
+    var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else ui.dim, 26 * s);
     d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
-    d.layout.childGap = if (button == .play) 6 else 2;
+    d.layout.childGap = @intFromFloat(if (button == .play) 6 * s else 2 * s);
     ui.open(d);
     defer ui.close();
     switch (button) {
         .previous => {
-            ui.leaf(ui.box(3, 18, ui.white, 1));
-            triangle(15, 18, &triangle_left);
+            ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
+            triangle(15 * s, 18 * s, &triangle_left);
         },
-        .play => if (paused) triangle(19, 22, &triangle_right) else {
-            ui.leaf(ui.box(6, 22, ui.white, 2));
-            ui.leaf(ui.box(6, 22, ui.white, 2));
+        .play => if (paused) triangle(19 * s, 22 * s, &triangle_right) else {
+            ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
+            ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
         },
         .next => {
-            triangle(15, 18, &triangle_right);
-            ui.leaf(ui.box(3, 18, ui.white, 1));
+            triangle(15 * s, 18 * s, &triangle_right);
+            ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
         },
-        .stop => ui.leaf(ui.box(18, 18, ui.white, 2)),
-        .subtitles => ui.text("CC", 19, if (subtitles.active() or focused) ui.white else ui.grey),
+        .stop => ui.leaf(ui.box(18 * s, 18 * s, ui.white, 2 * s)),
+        .subtitles => ui.text("CC", 19 * s, if (subtitles.active() or focused) ui.white else ui.grey),
     }
 }
 
@@ -119,27 +119,30 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
     if (idle) {
         browser.layout(w, h);
     } else if (overlay) {
+        const s = h / 720; // same proportions on every screen
+        const side: u16 = @intFromFloat(64 * s);
+        const edge: u16 = @intFromFloat(48 * s);
         var root = ui.box(w, h, ui.none, 0);
         root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
-        root.layout.padding = .{ .left = 64, .right = 64, .top = 48, .bottom = 48 };
-        root.layout.childGap = 24;
+        root.layout.padding = .{ .left = side, .right = side, .top = edge, .bottom = edge };
+        root.layout.childGap = @intFromFloat(24 * s);
         root.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_BOTTOM };
         ui.open(root);
 
-        // Padding, gaps, bar and buttons take about 220 pixels.
-        subtitles.layout(w - 128, h - 220);
-        const track_w = @max(w - 128, 1);
-        const thick: f32 = if (row == .bar) 16 else 8;
+        // Padding, gaps, bar and buttons take about 220 units.
+        const track_w = @max(w - 128 * s, 1);
+        subtitles.layout(track_w, h - 220 * s, s);
+        const thick: f32 = if (row == .bar) 16 * s else 8 * s;
         ui.open(ui.box(track_w, thick, ui.dim, thick / 2));
         const frac: f32 = if (duration > 0) @floatCast(std.math.clamp(position / duration, 0, 1)) else 0;
         if (frac > 0) ui.leaf(ui.box(track_w * frac, thick, if (row == .bar) ui.accent else ui.white, thick / 2));
         ui.close();
 
         var buttons = std.mem.zeroes(c.Clay_ElementDeclaration);
-        buttons.layout.childGap = 16;
+        buttons.layout.childGap = @intFromFloat(16 * s);
         ui.open(buttons);
         for (std.enums.values(Button)) |button| {
-            if (available(button)) drawButton(button);
+            if (available(button)) drawButton(button, s);
         }
         ui.close();
         ui.close();
@@ -244,6 +247,7 @@ pub fn main(init: std.process.Init) !void {
     _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
     _ = c.mpv_set_option_string(mpv, "hwdec", "vaapi,auto-safe");
     _ = c.mpv_set_option_string(mpv, "terminal", "yes");
+    _ = c.mpv_set_option_string(mpv, "input-terminal", "no");
     _ = c.mpv_set_option_string(mpv, "keep-open", "no");
     _ = c.mpv_set_option_string(mpv, "msg-level", "all=warn,vd=info");
     if (c.mpv_initialize(mpv) < 0) return error.MpvInit;
