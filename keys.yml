@@ -7,6 +7,7 @@ keyboard:
   select: [Return, Select]
   back: [Escape, Backspace, AC Back]
   menu: [Application, Menu]  # or hold select
+  search: [S, AC Search]
   fullscreen: [F]
   play_pause: [Space, MediaPlayPause]
   previous: [MediaTrackPrevious]  # episode
@@ -24,4 +25,5 @@ gamepad:
   select: [a]
   back: [b]
   menu: [y]
+  search: [x]
   quit: [start]

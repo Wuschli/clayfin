@@ -27,10 +27,23 @@ const fs =
     \\  float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
     \\  float x = local.x * tri;
     \\  if (tri != 0.0) dist = max(abs(local.y) - rect.w * 0.5 * (0.5 - x / rect.z), -x - rect.z * 0.5);
+    \\  if (tri == 2.0) {
+    \\    vec2 p = local / rect.zw;
+    \\    float ring = abs(length(p + 0.1) - 0.32);
+    \\    vec2 h = p - 0.13;
+    \\    float handle = length(h - clamp((h.x + h.y) * 0.5, 0.0, 0.3));
+    \\    dist = (min(ring, handle) - 0.06) * rect.z;
+    \\  }
     \\  vec4 fill = image ? texture(atlas, tex) : color;
     \\  frag = vec4(fill.rgb, fill.a * clamp(0.5 - dist, 0.0, 1.0));
     \\}
 ;
+
+/// What a custom element shows: its `customData` points to one of these.
+pub const Shape = f32;
+pub const triangle_right: Shape = 1;
+pub const triangle_left: Shape = -1;
+pub const magnifier: Shape = 2;
 
 var program: c.GLuint = 0;
 var vao: c.GLuint = 0;
@@ -144,8 +157,7 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
         const b = cmd.boundingBox;
         const col = if (tri) cmd.renderData.custom.backgroundColor else cmd.renderData.rectangle.backgroundColor;
         const radius = if (tri) 0 else cmd.renderData.rectangle.cornerRadius.topLeft;
-        // The only custom element is a triangle; its data is the direction.
-        c.glUniform1f(u_tri, if (tri) @as(*const f32, @ptrCast(@alignCast(cmd.renderData.custom.customData))).* else 0);
+        c.glUniform1f(u_tri, if (tri) @as(*const Shape, @ptrCast(@alignCast(cmd.renderData.custom.customData))).* else 0);
         c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
         c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
         c.glUniform1f(u_radius, radius);

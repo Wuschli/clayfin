@@ -196,6 +196,12 @@ pub const Client = struct {
         return self.withSession(Listing, fetchList, parent);
     }
 
+    /// Films and series whose name contains `term`, then episodes.
+    pub fn search(self: *Client, term: []const u8) !Listing {
+        try self.reported.wait(self.http.io);
+        return self.withSession(Listing, fetchSearch, term);
+    }
+
     pub fn home(self: *Client) !Home {
         // Otherwise the server would still return the old progress.
         try self.reported.wait(self.http.io);
@@ -452,6 +458,26 @@ pub const Client = struct {
         };
         const reply = try self.request(a, Items, session, path, null);
         return .{ .arena = arena, .items = usableItems(reply.Items) };
+    }
+
+    fn fetchSearch(self: *Client, session: Session, term: []const u8) !Listing {
+        var arena = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        var encoded: std.Io.Writer.Allocating = .init(a);
+        try std.Uri.Component.percentEncode(&encoded.writer, term, unreserved);
+
+        var found: std.ArrayList(Item) = .empty;
+        // Separately, so that many episodes cannot displace the rest.
+        for ([_][]const u8{ "Movie,Series,Video&limit=50", "Episode&limit=30" }) |types| {
+            const path = try std.fmt.allocPrint(a, "/Items?userId={s}&recursive=true&isMissing=false&searchTerm={s}&includeItemTypes={s}", .{ session.user_id, encoded.written(), types });
+            try found.appendSlice(a, usableItems((try self.request(a, Items, session, path, null)).Items));
+        }
+        return .{ .arena = arena, .items = found.items };
+    }
+
+    fn unreserved(byte: u8) bool {
+        return std.ascii.isAlphanumeric(byte) or std.mem.indexOfScalar(u8, "-._~", byte) != null;
     }
 
     /// Like `send`, but parses the answer.

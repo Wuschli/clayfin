@@ -40,6 +40,11 @@ media info (Up/Down scroll, Left/Right page).
 Jellyfin cannot remove a show from Next Up, so that only affects Clayfin. The show is back once you play one of its episodes.
 To undo it, delete `~/.local/state/clayfin/hidden-next-up`.
 
+The magnifier button at the top right, or S, opens the search. Type on a keyboard (Enter or Down leads to the results)
+or use the letters on the screen; from their right edge, Right leads to the results. Enter plays a video,
+or the first unwatched episode of a show; the menu works there as well. Esc goes back.
+Change the key with `search` in `keys.yml`. Accents do not matter: `u` also finds `ü`.
+
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
 Esc/Backspace stops the video, or closes the subtitle menu if it is open.
@@ -50,7 +55,7 @@ It is remembered in `~/.local/state/clayfin/volume` and wins over a `volume` in 
 I (or `--stats`) shows frame rate statistics and logs them every second.
 The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
-Controller: D-pad, A, B, Start.
+Controller: D-pad, A, B, X (search), Y (menu), Start (quit).
 
 ## On the TV (Debian 13)
 

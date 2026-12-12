@@ -24,9 +24,6 @@ var paused = false;
 var idle = true;
 var position: f64 = 0;
 var duration: f64 = 0;
-// Directions for the renderer's triangle.
-var triangle_right: f32 = 1;
-var triangle_left: f32 = -1;
 var overlay = false;
 var hide_at: u64 = 0; // when the overlay disappears, in SDL ticks
 const overlay_ms = 4000;
@@ -105,6 +102,14 @@ fn repeats(action: Action) bool {
     };
 }
 
+/// Keys for the search field: those with a character, which arrives as text,
+/// and backspace. All others keep their action.
+fn writes(browser: *Browser, key: c.SDL_KeyboardEvent) bool {
+    if (key.key == c.SDLK_BACKSPACE) return browser.erase() or key.repeat;
+    return key.key >= c.SDLK_SPACE and key.key != c.SDLK_DELETE and
+        key.key & (c.SDLK_SCANCODE_MASK | c.SDLK_EXTENDED_MASK) == 0;
+}
+
 /// Select waits until it is clear whether the key is held.
 fn pressed(browser: *const Browser, pad: bool, code: u32, action: Action) ?Action {
     held = null;
@@ -130,14 +135,14 @@ fn drawButton(button: Button, s: f32) void {
     switch (button) {
         .previous => {
             ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
-            triangle(15 * s, 18 * s, &triangle_left);
+            triangle(15 * s, 18 * s, &renderer.triangle_left);
         },
-        .play => if (paused) triangle(19 * s, 22 * s, &triangle_right) else {
+        .play => if (paused) triangle(19 * s, 22 * s, &renderer.triangle_right) else {
             ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
             ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
         },
         .next => {
-            triangle(15 * s, 18 * s, &triangle_right);
+            triangle(15 * s, 18 * s, &renderer.triangle_right);
             ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
         },
         .stop => ui.leaf(ui.box(18 * s, 18 * s, ui.white, 2 * s)),
@@ -145,9 +150,9 @@ fn drawButton(button: Button, s: f32) void {
     }
 }
 
-fn triangle(w: f32, h: f32, direction: *f32) void {
+fn triangle(w: f32, h: f32, direction: *const renderer.Shape) void {
     var d = ui.box(w, h, ui.white, 0);
-    d.custom.customData = direction;
+    d.custom.customData = @constCast(direction);
     ui.leaf(d);
 }
 
@@ -414,7 +419,14 @@ pub fn main(init: std.process.Init) !void {
             var action: ?Action = null;
             switch (ev.type) {
                 c.SDL_EVENT_QUIT => running = false,
-                c.SDL_EVENT_KEY_DOWN => if (keymap.find(false, ev.key.key)) |a| {
+                c.SDL_EVENT_TEXT_INPUT => if (idle and browser.typing()) {
+                    browser.typed(std.mem.span(ev.text.text));
+                    dirty = true;
+                },
+                c.SDL_EVENT_KEY_DOWN => if (idle and browser.typing() and writes(&browser, ev.key)) {
+                    held = null;
+                    dirty = true;
+                } else if (keymap.find(false, ev.key.key)) |a| {
                     if (!ev.key.repeat or repeats(a)) action = pressed(&browser, false, ev.key.key, a);
                 },
                 c.SDL_EVENT_KEY_UP => action = released(false, ev.key.key),
@@ -525,12 +537,16 @@ pub fn main(init: std.process.Init) !void {
                         .back => command(mpv, &.{"stop"}),
                         .previous => skip(mpv, .previous),
                         .next => skip(mpv, .next),
-                        .menu => {},
+                        .menu, .search => {},
                         .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
                     }
                 }
                 dirty = true;
             }
+        }
+        const typing = idle and browser.typing();
+        if (typing != c.SDL_TextInputActive(window)) {
+            _ = if (typing) c.SDL_StartTextInput(window) else c.SDL_StopTextInput(window);
         }
         if (held) |hold| if (c.SDL_GetTicks() >= hold.menu_at) {
             held = null;
