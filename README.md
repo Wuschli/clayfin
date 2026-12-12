@@ -33,6 +33,10 @@ Clayfin starts from `profile=fast`; `vo` is fixed.
 Start page: My Media, Continue Watching, Next Up and Recently Added per library. Arrows select, Enter opens.
 Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop and at the end.
 
+In "Recently Added", Enter on a show starts its first episode that was not watched yet.
+The menu key, or holding Enter, opens a menu for the selected video or show: play from the beginning,
+mark as played or unplayed, show in library.
+
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
 Esc/Backspace stops the video, or closes the subtitle menu if it is open.

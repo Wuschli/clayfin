@@ -19,7 +19,7 @@ pub const Item = struct {
     IndexNumber: ?i64 = null,
     ProductionYear: ?i64 = null,
     RunTimeTicks: ?i64 = null,
-    UserData: ?struct { PlaybackPositionTicks: ?i64 = null, PlayedPercentage: ?f64 = null } = null,
+    UserData: ?struct { PlaybackPositionTicks: ?i64 = null, PlayedPercentage: ?f64 = null, Played: ?bool = null } = null,
     ImageTags: ?struct { Primary: ?[]const u8 = null, Thumb: ?[]const u8 = null } = null,
     BackdropImageTags: ?[]const []const u8 = null,
     SeriesPrimaryImageTag: ?[]const u8 = null,
@@ -30,6 +30,17 @@ pub const Item = struct {
 
     pub fn folder(item: Item) bool {
         return item.IsFolder orelse false;
+    }
+
+    pub fn played(item: Item) bool {
+        const data = item.UserData orelse return false;
+        return data.Played orelse false;
+    }
+
+    /// Stopped somewhere in the middle.
+    pub fn started(item: Item) bool {
+        const data = item.UserData orelse return false;
+        return !item.folder() and (data.PlaybackPositionTicks orelse 0) > 0;
     }
 
     pub fn is(item: Item, kind: []const u8) bool {
@@ -84,7 +95,7 @@ pub const Item = struct {
 
 pub const Listing = struct {
     arena: std.heap.ArenaAllocator,
-    items: []const Item,
+    items: []Item,
 
     pub fn deinit(self: *Listing) void {
         self.arena.deinit();
@@ -191,6 +202,28 @@ pub const Client = struct {
     pub fn play(self: *Client, item: Item) !Play {
         try self.reported.wait(self.http.io);
         return self.withSession(Play, fetchPlay, item);
+    }
+
+    /// Starts a series or season: the first episode that was not watched yet,
+    /// or the very first one if all were.
+    pub fn playFirst(self: *Client, item: Item) !Play {
+        try self.reported.wait(self.http.io);
+        return self.withSession(Play, fetchFirst, item);
+    }
+
+    /// Marks an item as played or not played. Both also forget its position.
+    pub fn setPlayed(self: *Client, id: []const u8, played: bool) !void {
+        // A late report from the last video would overwrite it.
+        try self.reported.wait(self.http.io);
+        return self.withSession(void, sendPlayed, .{ id, played });
+    }
+
+    fn sendPlayed(self: *Client, session: Session, what: struct { []const u8, bool }) !void {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const path = try std.fmt.allocPrint(a, "/UserPlayedItems/{s}?userId={s}", .{ what[0], session.user_id });
+        _ = if (what[1]) try self.send(a, session, path, "") else try self.sendAs(.DELETE, a, session, path, null);
     }
 
     /// Returns the bytes of a PNG, owned by the caller.
@@ -308,6 +341,30 @@ pub const Client = struct {
         return result;
     }
 
+    fn fetchFirst(self: *Client, session: Session, item: Item) !Play {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const season = item.is("Season");
+        const series = if (season) item.SeriesId orelse return error.NoEpisodes else item.Id;
+        const path = try std.fmt.allocPrint(a, "/Shows/{s}/Episodes?userId={s}&isMissing=false&enableImages=false{s}{s}", .{
+            series, session.user_id, if (season) "&seasonId=" else "", if (season) item.Id else "",
+        });
+        const episodes = usableItems((try self.request(a, Items, session, path, null)).Items);
+        return self.fetchPlay(session, firstEpisode(episodes) orelse return error.NoEpisodes);
+    }
+
+    fn firstEpisode(episodes: []const Item) ?Item {
+        // Season 0 holds the specials, which are no good start.
+        var first: ?Item = null;
+        for (episodes) |episode| {
+            if (episode.ParentIndexNumber == 0) continue;
+            if (!episode.played()) return episode;
+            if (first == null) first = episode;
+        }
+        return first orelse if (episodes.len > 0) episodes[0] else null;
+    }
+
     fn findNeighbours(self: *Client, a: std.mem.Allocator, session: Session, series: []const u8, target: *Play) !void {
         const path = try std.fmt.allocPrint(a, "/Shows/{s}/Episodes?userId={s}&adjacentTo={s}&isMissing=false", .{ series, session.user_id, target.id });
         const episodes = usableItems((try self.request(a, Items, session, path, null)).Items);
@@ -386,6 +443,10 @@ pub const Client = struct {
 
     /// GET, or POST if there is a body. The result lives in `arena`.
     fn send(self: *Client, arena: std.mem.Allocator, session: ?Session, path: []const u8, body: ?[]const u8) ![]const u8 {
+        return self.sendAs(if (body != null) .POST else .GET, arena, session, path, body);
+    }
+
+    fn sendAs(self: *Client, method: std.http.Method, arena: std.mem.Allocator, session: ?Session, path: []const u8, body: ?[]const u8) ![]const u8 {
         const url = try std.fmt.allocPrint(arena, "{s}{s}", .{ self.config.server, path });
         // The fixed DeviceId makes every start reuse the same session.
         var auth = try std.fmt.allocPrint(
@@ -398,6 +459,7 @@ pub const Client = struct {
         var reply: std.Io.Writer.Allocating = .init(arena);
         const result = try self.http.fetch(.{
             .location = .{ .url = url },
+            .method = method,
             .payload = body,
             .headers = .{
                 // Not privileged_headers: Zig 0.16 accepts but never sends them.
@@ -419,3 +481,14 @@ pub const Client = struct {
         return reply.written();
     }
 };
+
+test "first episode" {
+    const special: Item = .{ .Id = "s", .ParentIndexNumber = 0 };
+    const seen: Item = .{ .Id = "1", .ParentIndexNumber = 1, .UserData = .{ .Played = true } };
+    const new: Item = .{ .Id = "2", .ParentIndexNumber = 1 };
+    const expect = std.testing.expectEqualStrings;
+    try expect("2", Client.firstEpisode(&.{ special, seen, new }).?.Id);
+    try expect("1", Client.firstEpisode(&.{ special, seen }).?.Id);
+    try expect("s", Client.firstEpisode(&.{special}).?.Id);
+    try std.testing.expect(Client.firstEpisode(&.{}) == null);
+}

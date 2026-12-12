@@ -32,6 +32,10 @@ var playing: ?jellyfin.Play = null;
 /// Starts as soon as the current video has ended. Lives in `playing`.
 var queued: ?jellyfin.Item = null;
 var file_loaded = false;
+/// Select is being held on an item with a context menu. Letting go before
+/// `menu_at` (in SDL ticks) is a normal press.
+var held: ?struct { pad: bool, code: u32, menu_at: u64 } = null;
+const hold_ms = 500;
 var wake_event: u32 = 0;
 
 fn check(ok: bool) !void {
@@ -89,6 +93,29 @@ fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     const video = playing orelse return;
     queued = (if (to == .next) video.next else video.previous) orelse return;
     command(mpv, &.{"stop"});
+}
+
+/// Holding the key down only makes sense for these.
+fn repeats(action: Action) bool {
+    return switch (action) {
+        .up, .down, .left, .right, .volume_up, .volume_down => true,
+        else => false,
+    };
+}
+
+/// Select waits until it is clear whether the key is held.
+fn pressed(browser: *const Browser, pad: bool, code: u32, action: Action) ?Action {
+    held = null;
+    if (action != .select or !idle or !browser.hasMenu()) return action;
+    held = .{ .pad = pad, .code = code, .menu_at = c.SDL_GetTicks() + hold_ms };
+    return null;
+}
+
+fn released(pad: bool, code: u32) ?Action {
+    const hold = held orelse return null;
+    if (hold.pad != pad or hold.code != code) return null;
+    held = null;
+    return if (idle) .select else null;
 }
 
 fn drawButton(button: Button, s: f32) void {
@@ -372,6 +399,7 @@ pub fn main(init: std.process.Init) !void {
         var deadline: u64 = std.math.maxInt(u64);
         if (overlay and !idle) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
+        if (held) |hold| deadline = @min(deadline, hold.menu_at);
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
         else if (deadline != std.math.maxInt(u64))
@@ -382,8 +410,14 @@ pub fn main(init: std.process.Init) !void {
             var action: ?Action = null;
             switch (ev.type) {
                 c.SDL_EVENT_QUIT => running = false,
-                c.SDL_EVENT_KEY_DOWN => action = keymap.find(false, ev.key.key),
-                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => action = keymap.find(true, ev.gbutton.button),
+                c.SDL_EVENT_KEY_DOWN => if (keymap.find(false, ev.key.key)) |a| {
+                    if (!ev.key.repeat or repeats(a)) action = pressed(&browser, false, ev.key.key, a);
+                },
+                c.SDL_EVENT_KEY_UP => action = released(false, ev.key.key),
+                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => if (keymap.find(true, ev.gbutton.button)) |a| {
+                    action = pressed(&browser, true, ev.gbutton.button, a);
+                },
+                c.SDL_EVENT_GAMEPAD_BUTTON_UP => action = released(true, ev.gbutton.button),
                 c.SDL_EVENT_GAMEPAD_ADDED => _ = c.SDL_OpenGamepad(ev.gdevice.which),
                 c.SDL_EVENT_WINDOW_EXPOSED, c.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => dirty = true,
                 else => {},
@@ -486,12 +520,20 @@ pub fn main(init: std.process.Init) !void {
                         .back => command(mpv, &.{"stop"}),
                         .previous => skip(mpv, .previous),
                         .next => skip(mpv, .next),
+                        .menu => {},
                         .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
                     }
                 }
                 dirty = true;
             }
         }
+        if (held) |hold| if (c.SDL_GetTicks() >= hold.menu_at) {
+            held = null;
+            if (idle and browser.hasMenu()) {
+                browser.handle(.menu);
+                dirty = true;
+            }
+        };
         if (overlay and !idle and c.SDL_GetTicks() >= hide_at) {
             overlay = false;
             subtitles.close();

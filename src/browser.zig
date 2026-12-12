@@ -9,7 +9,75 @@ const Images = @import("images.zig").Images;
 const Action = @import("keymap.zig").Action;
 
 const Level = struct { title: []const u8, listing: jellyfin.Listing, selected: usize = 0 };
-const Target = union(enum) { home, folder: jellyfin.Item, video: jellyfin.Item };
+const Target = union(enum) {
+    home,
+    folder: jellyfin.Item,
+    video: jellyfin.Item,
+    /// A video from its beginning.
+    restart: jellyfin.Item,
+    /// The first new episode of a series or season.
+    first: jellyfin.Item,
+};
+
+const Entry = enum {
+    restart,
+    played,
+    unplayed,
+    library,
+
+    fn label(entry: Entry) []const u8 {
+        return switch (entry) {
+            .restart => "Play from the beginning",
+            .played => "Mark as played",
+            .unplayed => "Mark as unplayed",
+            .library => "Show in library",
+        };
+    }
+};
+
+/// Context menu of an item.
+const Menu = struct {
+    item: jellyfin.Item,
+    entries: [std.enums.values(Entry).len]Entry = undefined,
+    count: usize = 0,
+    selected: usize = 0,
+
+    fn init(item: jellyfin.Item, on_home: bool) Menu {
+        var menu: Menu = .{ .item = item };
+        if (item.folder()) {
+            // Everywhere else select opens them anyway.
+            if (on_home and show(item)) menu.add(.library);
+            return menu;
+        }
+        if (item.started()) menu.add(.restart);
+        if (item.started() or !item.played()) menu.add(.played);
+        if (item.played()) menu.add(.unplayed);
+        if (on_home and item.SeriesId != null) menu.add(.library);
+        return menu;
+    }
+
+    fn add(self: *Menu, entry: Entry) void {
+        self.entries[self.count] = entry;
+        self.count += 1;
+    }
+};
+
+/// Saving whether an item was played, independent of what is loaded.
+const Mark = struct {
+    id_buf: [64]u8 = undefined,
+    id_len: usize = 0,
+    played: bool = false,
+    done: std.Io.Event = .unset,
+    task: ?std.Io.Future(anyerror!void) = null,
+
+    fn id(self: *const Mark) []const u8 {
+        return self.id_buf[0..self.id_len];
+    }
+};
+
+fn show(item: jellyfin.Item) bool {
+    return item.is("Series") or item.is("Season");
+}
 const Result = union(enum) {
     home: jellyfin.Home,
     folder: jellyfin.Listing,
@@ -43,6 +111,9 @@ pub const Browser = struct {
     silent: bool = false,
     loading_title: []const u8 = "",
     chosen: ?jellyfin.Play = null,
+    /// Its item belongs to the page below, which must not change meanwhile.
+    menu: ?Menu = null,
+    mark: Mark = .{},
     message_buf: [256]u8 = undefined,
     message: []const u8 = "",
     /// Formatted strings of the current frame.
@@ -51,6 +122,11 @@ pub const Browser = struct {
 
     pub fn deinit(self: *Browser) void {
         self.cancel();
+        if (self.mark.task) |*task| {
+            const patience: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } };
+            self.mark.done.waitTimeout(self.io, patience) catch std.log.warn("jellyfin: played state not saved", .{});
+            task.cancel(self.io) catch {};
+        }
         for (self.levels.items) |*level| level.listing.deinit();
         self.levels.deinit(self.gpa);
         if (self.home) |*home| home.deinit();
@@ -64,7 +140,7 @@ pub const Browser = struct {
         if (!self.silent) self.message = "";
         self.loading_title = switch (target) {
             .home => "Jellyfin",
-            .folder, .video => |item| item.Name orelse "",
+            .folder, .video, .restart, .first => |item| item.Name orelse "",
         };
         if (target == .home) {
             self.stale = false;
@@ -83,6 +159,12 @@ pub const Browser = struct {
             .home => .{ .home = try self.client.home() },
             .folder => |item| .{ .folder = try self.client.list(item) },
             .video => |item| .{ .video = try self.client.play(item) },
+            .restart => |item| blk: {
+                var play = try self.client.play(item);
+                play.ticks = 0;
+                break :blk .{ .video = play };
+            },
+            .first => |item| .{ .video = try self.client.playFirst(item) },
         };
     }
 
@@ -100,6 +182,12 @@ pub const Browser = struct {
 
     /// Takes over a finished load. Returns true if something changed.
     pub fn poll(self: *Browser) bool {
+        const marked = self.pollMark();
+        return self.pollLoad() or marked;
+    }
+
+    fn pollLoad(self: *Browser) bool {
+        if (self.menu != null) return false; // taken over when it closes
         if (self.loading == null or !self.loaded.load(.acquire)) return false;
         const result = self.loading.?.await(self.io);
         self.loading = null;
@@ -125,6 +213,43 @@ pub const Browser = struct {
         return true;
     }
 
+    fn setPlayed(self: *Browser, item: jellyfin.Item, played: bool) void {
+        if (self.mark.task != null) return self.say("Still saving the last change, please try again.");
+        if (item.Id.len > self.mark.id_buf.len) return self.fail(error.InvalidId);
+        @memcpy(self.mark.id_buf[0..item.Id.len], item.Id);
+        self.mark.id_len = item.Id.len;
+        self.mark.played = played;
+        self.mark.done.reset();
+        self.mark.task = self.io.concurrent(sendMark, .{self}) catch |err| return self.fail(err);
+    }
+
+    fn sendMark(self: *Browser) anyerror!void {
+        defer {
+            self.mark.done.set(self.io);
+            self.wake();
+        }
+        return self.client.setPlayed(self.mark.id(), self.mark.played);
+    }
+
+    fn pollMark(self: *Browser) bool {
+        if (self.mark.task == null or !self.mark.done.isSet()) return false;
+        const result = self.mark.task.?.await(self.io);
+        self.mark.task = null;
+        result catch |err| {
+            std.log.err("jellyfin: saving the played state: {t}", .{err});
+            self.say("Could not save the change.");
+            return true;
+        };
+        for (self.levels.items) |level| for (level.listing.items) |*item| {
+            if (std.mem.eql(u8, item.Id, self.mark.id())) item.UserData = .{ .Played = self.mark.played };
+        };
+        // Continue Watching and Next Up are different now.
+        self.stale = true;
+        if (self.silent and self.menu == null) self.cancel(); // may have been too early
+        self.refresh();
+        return true;
+    }
+
     /// The video to play, once after it was chosen. The caller owns it.
     pub fn takeChosen(self: *Browser) ?jellyfin.Play {
         defer self.chosen = null;
@@ -144,7 +269,7 @@ pub const Browser = struct {
     }
 
     fn refresh(self: *Browser) void {
-        if (self.stale and self.loading == null and self.levels.items.len == 0) self.load(.home);
+        if (self.stale and self.loading == null and self.menu == null and self.levels.items.len == 0) self.load(.home);
     }
 
     /// Replaces the start page, but keeps the selection where possible.
@@ -181,7 +306,73 @@ pub const Browser = struct {
         self.message = message;
     }
 
+    /// The highlighted item, if the page can be used right now.
+    fn current(self: *const Browser) ?jellyfin.Item {
+        if (self.loading != null and !self.silent) return null;
+        if (self.levels.getLastOrNull()) |level| {
+            const items = level.listing.items;
+            return if (items.len > 0) items[level.selected] else null;
+        }
+        const home = self.home orelse return null;
+        if (home.rows.len == 0) return null;
+        const row = home.rows[self.row];
+        return row.items[row.selected];
+    }
+
+    fn currentMenu(self: *const Browser) ?Menu {
+        const menu = Menu.init(self.current() orelse return null, self.levels.items.len == 0);
+        return if (menu.count > 0) menu else null;
+    }
+
+    /// Whether holding select should open the context menu.
+    pub fn hasMenu(self: *const Browser) bool {
+        return self.menu == null and self.currentMenu() != null;
+    }
+
+    fn handleMenu(self: *Browser, menu: *Menu, action: Action) void {
+        const last = menu.count - 1;
+        switch (action) {
+            .up => menu.selected = if (menu.selected == 0) last else menu.selected - 1,
+            .down => menu.selected = if (menu.selected == last) 0 else menu.selected + 1,
+            .back, .menu => {
+                self.menu = null;
+                self.pageFree();
+            },
+            .select => {
+                const item = menu.item;
+                const entry = menu.entries[menu.selected];
+                self.menu = null;
+                switch (entry) {
+                    .restart => self.load(.{ .restart = item }),
+                    .played, .unplayed => {
+                        self.setPlayed(item, entry == .played);
+                        self.pageFree();
+                    },
+                    .library => self.load(.{ .folder = if (item.folder()) item else .{
+                        .Id = item.SeriesId.?,
+                        .Name = item.SeriesName,
+                        .Type = "Series",
+                        .IsFolder = true,
+                    } }),
+                }
+            },
+            else => {},
+        }
+    }
+
+    /// Catches up on what had to wait for the menu.
+    fn pageFree(self: *Browser) void {
+        _ = self.pollLoad();
+        self.refresh();
+    }
+
     pub fn handle(self: *Browser, action: Action) void {
+        if (self.menu) |*menu| return self.handleMenu(menu, action);
+        if (action == .menu) {
+            self.message = "";
+            self.menu = self.currentMenu();
+            return;
+        }
         if (self.loading != null and !self.silent) {
             if (action == .back and self.home != null) {
                 self.cancel();
@@ -204,7 +395,10 @@ pub const Browser = struct {
             .down => self.row = if (self.row == rows.len - 1) 0 else self.row + 1,
             .left => row.selected = if (row.selected == 0) row.items.len - 1 else row.selected - 1,
             .right => row.selected = if (row.selected == row.items.len - 1) 0 else row.selected + 1,
-            .select => self.choose(row.items[row.selected]),
+            .select => {
+                const item = row.items[row.selected];
+                if (show(item)) self.load(.{ .first = item }) else self.choose(item);
+            },
             else => {},
         }
     }
@@ -247,6 +441,14 @@ pub const Browser = struct {
 
     fn detail(self: *Browser, item: jellyfin.Item) []const u8 {
         const a = self.frame.allocator();
+        const text = self.facts(item);
+        if (item.folder() or !item.played()) return text;
+        if (text.len == 0) return "Played";
+        return std.fmt.allocPrint(a, "Played  ·  {s}", .{text}) catch text;
+    }
+
+    fn facts(self: *Browser, item: jellyfin.Item) []const u8 {
+        const a = self.frame.allocator();
         if (!item.folder()) if (item.RunTimeTicks) |ticks| {
             const minutes = @divTrunc(ticks, 10_000_000 * 60);
             const year = if (std.mem.eql(u8, item.Type, "Movie")) item.ProductionYear else null;
@@ -280,6 +482,7 @@ pub const Browser = struct {
             const title = if (busy) self.loading_title else if (self.levels.getLastOrNull()) |l| l.title else "Jellyfin";
             self.textLine(title, 34 * s, ui.white, inner, 64 * s);
         }
+        defer if (self.menu) |*menu| self.layoutMenu(menu, w, h, s);
         if (busy) return ui.text("Loading …", 24 * s, ui.grey);
         const message_h = if (self.message.len > 0) 52 * s else 0;
         if (self.message.len > 0) self.textLine(self.message, 24 * s, ui.white, inner, message_h);
@@ -289,6 +492,39 @@ pub const Browser = struct {
         } else if (self.home) |home| {
             self.layoutHome(home.rows, s, inner, h - top - message_h);
         } else ui.text("Press select to try again", 24 * s, ui.grey);
+    }
+
+    fn layoutMenu(self: *Browser, menu: *const Menu, w: f32, h: f32, s: f32) void {
+        // Dims the page and centers the menu on it.
+        var shade = ui.box(w, h, .{ .r = 0, .g = 0, .b = 0, .a = 150 }, 0);
+        shade.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
+        shade.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        ui.open(shade);
+        defer ui.close();
+
+        const row_h = 44 * s;
+        const pad = 12 * s;
+        const p: u16 = @intFromFloat(pad);
+        const inner = 400 * s;
+        const title_h = 40 * s;
+        var panel = ui.box(inner + 2 * pad, title_h + @as(f32, @floatFromInt(menu.count)) * row_h + 2 * pad, ui.panel, 12 * s);
+        panel.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        panel.layout.padding = .{ .left = p, .right = p, .top = p, .bottom = p };
+        ui.open(panel);
+        defer ui.close();
+        var title = line(inner, title_h);
+        title.layout.padding.left = @intFromFloat(16 * s);
+        ui.open(title);
+        ui.text(fit(self.frame.allocator(), menu.item.Name orelse "?", 18 * s, inner - 32 * s), 18 * s, ui.grey);
+        ui.close();
+        for (menu.entries[0..menu.count], 0..) |entry, i| {
+            var row = ui.box(inner, row_h, if (i == menu.selected) ui.accent else ui.none, 8 * s);
+            row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+            row.layout.padding.left = @intFromFloat(16 * s);
+            ui.open(row);
+            ui.text(entry.label(), 20 * s, ui.white);
+            ui.close();
+        }
     }
 
     fn textLine(self: *Browser, string: []const u8, size: f32, color: c.Clay_Color, w: f32, h: f32) void {
@@ -406,7 +642,8 @@ pub const Browser = struct {
             std.fmt.allocPrint(a, "{d}", .{year}) catch ""
         else
             "";
-        self.textLine(second, 13 * s, ui.grey, w, 18 * s);
+        const played = !item.folder() and item.played();
+        self.textLine(if (played) std.fmt.allocPrint(a, "Played  ·  {s}", .{second}) catch second else second, 13 * s, ui.grey, w, 18 * s);
         ui.close();
     }
 
