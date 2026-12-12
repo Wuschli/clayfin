@@ -12,6 +12,8 @@ const Reporter = @import("reporter.zig").Reporter;
 const subtitles = @import("subtitles.zig");
 const stats = @import("stats.zig");
 const volume = @import("volume.zig");
+const state = @import("state.zig");
+const hidden = @import("hidden.zig");
 const Action = keymap.Action;
 
 const Row = enum { bar, buttons };
@@ -335,7 +337,9 @@ pub fn main(init: std.process.Init) !void {
         c.MPV_ERROR_INVALID_PARAMETER => if (mpv_conf_given) std.log.warn("cannot read {s}", .{mpv_conf}),
         else => std.log.warn("{s} has errors", .{mpv_conf}),
     }
-    try volume.restore(init.io, init.arena.allocator(), init.environ_map, mpv);
+    try state.init(init.arena.allocator(), init.environ_map);
+    hidden.load(init.io);
+    volume.restore(init.io, mpv);
     defer volume.save(init.io);
     // Set last: anything else would open its own window.
     _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
@@ -463,6 +467,7 @@ pub fn main(init: std.process.Init) !void {
                     command(mpv, &.{ "loadfile", try client.streamUrl(&url, video.id) });
                     command(mpv, &.{ "set", "pause", "no" });
                     reporter.start(video.id, video.ticks);
+                    if (video.series) |series| hidden.remove(init.io, series);
                     idle = false;
                     overlay = false;
                 }

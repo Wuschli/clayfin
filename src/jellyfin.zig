@@ -105,8 +105,9 @@ pub const Listing = struct {
 pub const Row = struct {
     title: []const u8,
     kind: enum { libraries, wide, posters },
-    items: []const Item,
+    items: []Item,
     selected: usize = 0,
+    next_up: bool = false,
 };
 
 /// The start page.
@@ -129,6 +130,8 @@ pub const Play = struct {
     /// Where to resume.
     ticks: i64,
     subtitles: []const Subtitle,
+    /// Only of an episode.
+    series: ?[]const u8 = null,
     /// Neighbours of an episode.
     previous: ?Item = null,
     next: ?Item = null,
@@ -332,6 +335,7 @@ pub const Client = struct {
         const ticks = if (details.UserData) |data| data.PlaybackPositionTicks orelse 0 else 0;
         var result: Play = .{ .arena = undefined, .id = details.Id, .ticks = ticks, .subtitles = subtitles.items };
         if (std.mem.eql(u8, details.Type, "Episode")) if (details.SeriesId) |series| {
+            result.series = series;
             self.findNeighbours(a, session, series, &result) catch |err| switch (err) {
                 error.Canceled, error.Unauthorized => return err,
                 else => std.log.warn("neighbouring episodes: {t}", .{err}), // still playable
@@ -388,8 +392,8 @@ pub const Client = struct {
         const resumable = try self.request(a, Items, session, try std.fmt.allocPrint(a, "/UserItems/Resume?userId={s}&mediaTypes=Video&limit=20", .{user}), null);
         try rows.append(a, .{ .title = "Continue Watching", .kind = .wide, .items = usableItems(resumable.Items) });
 
-        const next = try self.request(a, Items, session, try std.fmt.allocPrint(a, "/Shows/NextUp?userId={s}&limit=20&enableResumable=false", .{user}), null);
-        try rows.append(a, .{ .title = "Next Up", .kind = .wide, .items = usableItems(next.Items) });
+        const next = try self.request(a, Items, session, try std.fmt.allocPrint(a, "/Shows/NextUp?userId={s}&limit=50&enableResumable=false", .{user}), null);
+        try rows.append(a, .{ .title = "Next Up", .kind = .wide, .next_up = true, .items = usableItems(next.Items) });
 
         for (views) |view| {
             if (view.collection("boxsets") or view.collection("playlists")) continue;

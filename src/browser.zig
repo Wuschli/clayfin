@@ -3,6 +3,7 @@
 const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
+const hidden = @import("hidden.zig");
 const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
 const Images = @import("images.zig").Images;
@@ -24,6 +25,7 @@ const Entry = enum {
     played,
     unplayed,
     library,
+    hide,
 
     fn label(entry: Entry) []const u8 {
         return switch (entry) {
@@ -31,6 +33,7 @@ const Entry = enum {
             .played => "Mark as played",
             .unplayed => "Mark as unplayed",
             .library => "Show in library",
+            .hide => "Remove from Next Up",
         };
     }
 };
@@ -42,7 +45,7 @@ const Menu = struct {
     count: usize = 0,
     selected: usize = 0,
 
-    fn init(item: jellyfin.Item, on_home: bool) Menu {
+    fn init(item: jellyfin.Item, on_home: bool, next_up: bool) Menu {
         var menu: Menu = .{ .item = item };
         if (item.folder()) {
             // Everywhere else select opens them anyway.
@@ -53,6 +56,7 @@ const Menu = struct {
         if (item.started() or !item.played()) menu.add(.played);
         if (item.played()) menu.add(.unplayed);
         if (on_home and item.SeriesId != null) menu.add(.library);
+        if (next_up and item.SeriesId != null) menu.add(.hide);
         return menu;
     }
 
@@ -272,8 +276,34 @@ pub const Browser = struct {
         if (self.stale and self.loading == null and self.menu == null and self.levels.items.len == 0) self.load(.home);
     }
 
+    /// More are requested, to make up for the hidden ones.
+    const max_next_up = 20;
+
+    /// Takes the hidden episodes out of Next Up.
+    fn removeHidden(home: *jellyfin.Home) void {
+        for (home.rows, 0..) |*row, i| {
+            if (!row.next_up) continue;
+            var n: usize = 0;
+            for (row.items) |item| {
+                if (hidden.contains(item.Id)) continue;
+                if (n == max_next_up) break;
+                row.items[n] = item;
+                n += 1;
+            }
+            row.items = row.items[0..n];
+            row.selected = @min(row.selected, n -| 1);
+            if (n > 0) return;
+            // Rows are never empty.
+            std.mem.copyForwards(jellyfin.Row, home.rows[i..], home.rows[i + 1 ..]);
+            home.rows.len -= 1;
+            return;
+        }
+    }
+
     /// Replaces the start page, but keeps the selection where possible.
-    fn setHome(self: *Browser, new: jellyfin.Home) void {
+    fn setHome(self: *Browser, loaded: jellyfin.Home) void {
+        var new = loaded;
+        removeHidden(&new);
         var row: ?usize = null;
         if (self.home) |*old| {
             for (new.rows, 0..) |*r, i| for (old.rows, 0..) |o, k| {
@@ -320,7 +350,9 @@ pub const Browser = struct {
     }
 
     fn currentMenu(self: *const Browser) ?Menu {
-        const menu = Menu.init(self.current() orelse return null, self.levels.items.len == 0);
+        const item = self.current() orelse return null;
+        const on_home = self.levels.items.len == 0;
+        const menu = Menu.init(item, on_home, on_home and self.home.?.rows[self.row].next_up);
         return if (menu.count > 0) menu else null;
     }
 
@@ -346,6 +378,13 @@ pub const Browser = struct {
                     .restart => self.load(.{ .restart = item }),
                     .played, .unplayed => {
                         self.setPlayed(item, entry == .played);
+                        self.pageFree();
+                    },
+                    .hide => {
+                        if (!hidden.add(self.io, item.Id, item.SeriesId.?)) self.say("Could not save the change.");
+                        const home = &self.home.?;
+                        removeHidden(home);
+                        self.row = @min(self.row, home.rows.len -| 1);
                         self.pageFree();
                     },
                     .library => self.load(.{ .folder = if (item.folder()) item else .{

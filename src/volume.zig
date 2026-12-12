@@ -3,9 +3,11 @@
 const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
+const state = @import("state.zig");
 const Action = @import("keymap.zig").Action;
 
 const visible_ms = 1500;
+const file = "volume";
 
 pub var level: f64 = 100; // percent, as reported by mpv
 pub var muted = false;
@@ -15,27 +17,15 @@ pub var hide_at: u64 = 0;
 
 var triangle_left: f32 = -1; // direction for the renderer's triangle
 var label: [8]u8 = undefined;
-var path: ?[]const u8 = null; // where the volume is remembered
 var saved: ?f64 = null;
 
 /// Continues with the volume of the last run. Call after mpv's config file is
 /// loaded, so this wins over a `volume` in there.
-pub fn restore(io: std.Io, arena: std.mem.Allocator, env: *const std.process.Environ.Map, mpv: *c.mpv_handle) !void {
-    path = if (env.get("XDG_STATE_HOME")) |dir|
-        try std.fs.path.join(arena, &.{ dir, "clayfin/volume" })
-    else if (env.get("HOME")) |dir|
-        try std.fs.path.join(arena, &.{ dir, ".local/state/clayfin/volume" })
-    else {
-        std.log.warn("no home directory, the volume will not be remembered", .{});
-        return;
-    };
+pub fn restore(io: std.Io, mpv: *c.mpv_handle) void {
     var buf: [32]u8 = undefined;
-    const content = std.Io.Dir.cwd().readFile(io, path.?, &buf) catch |err| {
-        if (err != error.FileNotFound) std.log.warn("{s}: {t}", .{ path.?, err });
-        return;
-    };
+    const content = state.read(io, file, &buf) orelse return;
     const value = parse(content) orelse {
-        std.log.warn("{s}: not a volume", .{path.?});
+        std.log.warn("saved volume: not a number from 0 to 100", .{});
         return;
     };
     saved = value;
@@ -50,25 +40,11 @@ fn parse(content: []const u8) ?f64 {
 
 /// Writes the volume if it was changed with the keys. Muting is not remembered.
 pub fn save(io: std.Io) void {
-    const file = path orelse return;
     if (!changed or saved == level) return;
     changed = false;
-    write(io, file) catch |err| {
-        std.log.warn("{s}: {t}", .{ file, err });
-        return;
-    };
-    saved = level;
-}
-
-fn write(io: std.Io, file: []const u8) !void {
-    const cwd = std.Io.Dir.cwd();
-    try cwd.createDirPath(io, std.fs.path.dirname(file).?);
     var buf: [32]u8 = undefined;
-    // Replaced in one step, so the file is never half written.
-    var temp: [std.fs.max_path_bytes]u8 = undefined;
-    const new = try std.fmt.bufPrint(&temp, "{s}.new", .{file});
-    try cwd.writeFile(io, .{ .sub_path = new, .data = try std.fmt.bufPrint(&buf, "{d:.0}\n", .{level}) });
-    try cwd.rename(new, cwd, file, io);
+    const data = std.fmt.bufPrint(&buf, "{d:.0}\n", .{level}) catch return;
+    if (state.write(io, file, data)) saved = level;
 }
 
 /// Takes care of the volume keys. Returns false for all others.
