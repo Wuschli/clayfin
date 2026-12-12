@@ -126,6 +126,26 @@ fn drawImage(b: c.Clay_BoundingBox, data: c.Clay_ImageRenderData) void {
     text.bind();
 }
 
+fn intersect(a: c.Clay_BoundingBox, b: c.Clay_BoundingBox) c.Clay_BoundingBox {
+    const x = @max(a.x, b.x);
+    const y = @max(a.y, b.y);
+    return .{
+        .x = x,
+        .y = y,
+        .width = @max(@min(a.x + a.width, b.x + b.width) - x, 0),
+        .height = @max(@min(a.y + a.height, b.y + b.height) - y, 0),
+    };
+}
+
+fn scissor(b: c.Clay_BoundingBox, h: c_int) void {
+    const left: c_int = @intFromFloat(@round(b.x));
+    const top: c_int = @intFromFloat(@round(b.y));
+    const right: c_int = @intFromFloat(@round(b.x + b.width));
+    const bottom: c_int = @intFromFloat(@round(b.y + b.height));
+    c.glEnable(c.GL_SCISSOR_TEST);
+    c.glScissor(left, h - bottom, right - left, bottom - top); // OpenGL counts from below
+}
+
 pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
     // mpv leaves GL state behind, so set everything we rely on.
     c.glBindFramebuffer(c.GL_FRAMEBUFFER, 0);
@@ -142,8 +162,21 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
     c.glUniform2f(u_screen, @floatFromInt(w), @floatFromInt(h));
 
     const len: usize = @intCast(cmds.length);
+    // Clipped areas lie within each other.
+    var clips: [16]c.Clay_BoundingBox = undefined;
+    var depth: usize = 0;
     for (cmds.internalArray[0..len]) |cmd| {
-        // TODO: borders, scissor
+        if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_SCISSOR_START and depth < clips.len) {
+            clips[depth] = if (depth > 0) intersect(clips[depth - 1], cmd.boundingBox) else cmd.boundingBox;
+            scissor(clips[depth], h);
+            depth += 1;
+            continue;
+        }
+        if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_SCISSOR_END and depth > 0) {
+            depth -= 1;
+            if (depth > 0) scissor(clips[depth - 1], h) else c.glDisable(c.GL_SCISSOR_TEST);
+            continue;
+        }
         if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_TEXT) {
             drawText(cmd.boundingBox, cmd.renderData.text);
             continue;
@@ -163,6 +196,7 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
         c.glUniform1f(u_radius, radius);
         c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
     }
+    c.glDisable(c.GL_SCISSOR_TEST);
     c.glBindTexture(c.GL_TEXTURE_2D, 0);
     c.glBindVertexArray(0);
     c.glUseProgram(0);

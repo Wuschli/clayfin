@@ -3,6 +3,8 @@ const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
 const fit = @import("text.zig").fit;
+const mouse = @import("mouse.zig");
+const Scroll = @import("scroll.zig").Scroll;
 const Action = @import("keymap.zig").Action;
 
 const Track = struct {
@@ -20,6 +22,7 @@ var tracks: [64]Track = undefined;
 var count: usize = 0;
 /// Highlighted menu entry; 0 is "Off", then come the tracks. Null: closed.
 var menu: ?usize = null;
+var scroll: Scroll = .{};
 /// Shortened labels of the current frame.
 var frame_buf: [16 * 1024]u8 = undefined;
 
@@ -49,12 +52,25 @@ pub fn close() void {
 
 pub fn open() void {
     menu = current();
+    scroll = .{};
+}
+
+/// For the mouse wheel.
+pub fn scrollBy(distance: f32) void {
+    scroll.by(distance);
+}
+
+/// A click on an entry.
+pub fn choose(entry: usize) Choice {
+    menu = entry;
+    return handle(.select);
 }
 
 pub const Choice = union(enum) { none, off, track: i64 };
 
 pub fn handle(action: Action) Choice {
     const entry = menu orelse return .none;
+    scroll.pinned = false;
     switch (action) {
         // At either end, jump to the other one.
         .up => menu = if (entry == 0) count else entry - 1,
@@ -136,24 +152,32 @@ fn validLength(s: []const u8) usize {
 /// `height` is the space above the controls, `s` the size of a unit.
 pub fn layout(w: f32, height: f32, s: f32) void {
     const entry = menu orelse return;
-    const row_h = 44 * s;
+    const row_u = 44;
+    const row_h = row_u * s;
     const pad = 8 * s;
     const p: u16 = @intFromFloat(pad);
     const panel_w = @min(w, 560 * s);
     const total = count + 1;
     const fits: usize = @intFromFloat(@max((height - 2 * pad) / row_h, 1));
     const visible = @min(fits, total);
-    const first = @min(entry -| visible / 2, total - visible);
+    const list_u: f32 = @floatFromInt(visible * row_u);
+    scroll.update(@floatFromInt((entry -| visible / 2) * row_u), @floatFromInt((total - visible) * row_u));
+    const window = scroll.window(row_u, list_u, total);
 
     var fba = std.heap.FixedBufferAllocator.init(&frame_buf);
     const chosen = current();
     var panel = ui.box(panel_w, @as(f32, @floatFromInt(visible)) * row_h + 2 * pad, ui.panel, 12 * s);
     panel.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
     panel.layout.padding = .{ .left = p, .right = p, .top = p, .bottom = p };
+    mouse.spot(&panel, .panel);
     ui.open(panel);
-    for (first..first + visible) |i| {
-        const inner = panel_w - 2 * pad;
-        var row = ui.box(inner, row_h, if (i == entry) ui.accent else ui.none, 8 * s);
+    const inner = panel_w - 2 * pad;
+    var list = ui.box(inner, list_u * s, ui.none, 0);
+    list.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+    ui.openClip(list, 0, -window.hidden * s);
+    for (window.first..window.end) |i| {
+        var row = ui.box(inner, row_h, if (i == entry) ui.accent else if (mouse.over(.{ .track = i })) ui.dim else ui.none, 8 * s);
+        mouse.spot(&row, .{ .track = i });
         row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
         row.layout.padding.left = @intFromFloat(16 * s);
         row.layout.childGap = @intFromFloat(14 * s);
@@ -164,6 +188,7 @@ pub fn layout(w: f32, height: f32, s: f32) void {
         ui.text(fit(fba.allocator(), label, 20 * s, inner - 56 * s), 20 * s, ui.white);
         ui.close();
     }
+    ui.closeClip();
     ui.close();
 }
 

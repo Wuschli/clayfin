@@ -23,9 +23,10 @@ Run:
 
     ./run.sh            # window
     ./run.sh --drm      # DRM/KMS (from a TTY without a desktop)
+    ./run.sh --tv       # for a remote: no cursor, the mouse does nothing
 
 Options: `--config FILE` (default `config.yml`), `--keys FILE`,
-`--mpv-config FILE` (default `mpv.conf`), `--stats`.
+`--mpv-config FILE` (default `mpv.conf`), `--stats`, `--tv`, `--drm`.
 
 `mpv.conf` takes any mpv option and is read at startup. Only this file is used, not `~/.config/mpv`.
 Clayfin starts from `profile=fast`; `vo` is fixed.
@@ -44,6 +45,11 @@ The magnifier button at the top right, or S, opens the search. Type on a keyboar
 or use the letters on the screen; from their right edge, Right leads to the results. Enter plays a video,
 or the first unwatched episode of a show; the menu works there as well. Esc goes back.
 Accents do not matter: `u` also finds `ü`.
+
+Mouse: a click opens or plays, a right click opens the menu, the wheel or a touchpad scrolls (with Shift sideways).
+The arrow at the top left or the back button of the mouse goes back.
+While a video runs, moving the mouse shows the controls. A click on the picture pauses, a double click toggles fullscreen,
+the progress bar can be dragged and the wheel changes the volume. `--tv` turns the mouse off; the service on the TV uses it.
 
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.

@@ -10,10 +10,13 @@ const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
 const Images = @import("images.zig").Images;
+const mouse = @import("mouse.zig");
+const Scroll = @import("scroll.zig").Scroll;
+const notch = @import("scroll.zig").notch;
 const Action = @import("keymap.zig").Action;
 
 const RowKind = @FieldType(jellyfin.Row, "kind");
-const Level = struct { title: []const u8, listing: jellyfin.Listing, selected: usize = 0 };
+const Level = struct { title: []const u8, listing: jellyfin.Listing, selected: usize = 0, scroll: Scroll = .{} };
 const Target = union(enum) {
     home,
     folder: jellyfin.Item,
@@ -53,6 +56,8 @@ const Menu = struct {
     entries: [std.enums.values(Entry).len]Entry = undefined,
     count: usize = 0,
     selected: usize = 0,
+    /// Where the mouse opened it, otherwise it is in the middle.
+    at: ?struct { x: f32, y: f32 } = null,
 
     /// `direct`: select plays shows on this page instead of opening them.
     fn init(item: jellyfin.Item, direct: bool, next_up: bool) Menu {
@@ -120,6 +125,10 @@ pub const Browser = struct {
     wake: *const fn () void,
     home: ?jellyfin.Home = null,
     row: usize = 0,
+    /// Of the rows on the start page.
+    scroll: Scroll = .{},
+    /// How many cards are visible per kind of row.
+    row_fits: [std.enums.values(RowKind).len]usize = @splat(1),
     /// The search button is selected in the row of the libraries.
     search_button: bool = false,
     /// The start page should be reloaded when it is shown next.
@@ -374,6 +383,7 @@ pub const Browser = struct {
                 if (!std.mem.eql(u8, r.title, o.title)) continue;
                 if (k == self.row) row = i;
                 r.selected = @min(o.selected, r.items.len - 1);
+                r.scroll = o.scroll;
                 for (r.items, 0..) |item, n| {
                     if (std.mem.eql(u8, item.Id, o.items[o.selected].Id)) r.selected = n;
                 }
@@ -481,7 +491,110 @@ pub const Browser = struct {
         self.refresh();
     }
 
+    /// Keys and buttons.
     pub fn handle(self: *Browser, action: Action) void {
+        if (self.menu == null and self.info == null) self.follow();
+        self.act(action);
+    }
+
+    /// Scrolls back to the selection, after the mouse scrolled somewhere else.
+    fn follow(self: *Browser) void {
+        switch (self.currentPage()) {
+            .home => if (self.home) |home| {
+                self.scroll.pinned = false;
+                if (home.rows.len > 0) home.rows[self.row].scroll.pinned = false;
+            },
+            .list => self.levels.items[self.levels.items.len - 1].scroll.pinned = false,
+            .search => self.search.?.scroll.pinned = false,
+        }
+    }
+
+    /// The left mouse button.
+    pub fn click(self: *Browser, target: mouse.Target, clicks: u8) void {
+        if (self.menu != null or self.info != null) switch (target) {
+            .panel => return,
+            .entry => |i| {
+                self.menu.?.selected = i;
+                return self.act(.select);
+            },
+            else => return self.act(.back),
+        };
+        // The second half of a double click may hit the page that just opened.
+        if (clicks > 1 and (target == .card or target == .item)) return;
+        if (self.select(target)) return self.act(.select);
+        switch (target) {
+            .back => self.act(.back),
+            .search => self.act(.search),
+            .retry => self.act(.select),
+            .field => self.search.?.focus = .field,
+            .key => |key| {
+                self.message = "";
+                self.search.?.clickKey(key.row, key.column);
+            },
+            .shift => |shift| {
+                // Almost everything that is visible, to keep some context.
+                const row = &self.home.?.rows[shift.row];
+                const step = cardStep(row.kind) * @as(f32, @floatFromInt(@max(self.row_fits[@intFromEnum(row.kind)] -| 1, 1)));
+                row.scroll.by(if (shift.forward) step else -step);
+            },
+            else => {},
+        }
+    }
+
+    /// The right mouse button opens the context menu.
+    pub fn rightClick(self: *Browser, target: ?mouse.Target) void {
+        if (self.menu != null or self.info != null) {
+            if (target == null or target.? != .panel) self.act(.back);
+            return;
+        }
+        if (!self.select(target orelse return)) return;
+        self.act(.menu);
+        if (self.menu) |*menu| menu.at = .{ .x = mouse.x, .y = mouse.y };
+    }
+
+    /// Positive steps lead right and down. Touchpads send fractions.
+    pub fn wheel(self: *Browser, target: ?mouse.Target, right: f32, down: f32) void {
+        if (self.menu != null) return;
+        if (self.info) |*info| return info.scroll.by(down * notch);
+        if (self.busy()) return;
+        switch (self.currentPage()) {
+            .list => self.levels.items[self.levels.items.len - 1].scroll.by(down * notch),
+            .search => self.search.?.scroll.by(down * notch),
+            .home => {
+                const home = self.home orelse return;
+                if (down != 0) self.scroll.by(down * notch);
+                const row = switch (target orelse return) {
+                    .card => |card_| card_.row,
+                    .shift => |shift| shift.row,
+                    else => return,
+                };
+                if (right != 0 and row < home.rows.len) home.rows[row].scroll.by(right * notch);
+            },
+        }
+    }
+
+    /// Selects an item without scrolling. Returns false for anything else.
+    fn select(self: *Browser, target: mouse.Target) bool {
+        switch (target) {
+            .card => |card_| {
+                const row = &self.home.?.rows[card_.row];
+                self.row = card_.row;
+                self.scroll.pinned = true;
+                row.selected = card_.item;
+                row.scroll.pinned = true;
+                if (row.kind == .libraries) self.search_button = false;
+            },
+            .item => |i| if (self.currentPage() == .search) self.search.?.clickResult(i) else {
+                const level = &self.levels.items[self.levels.items.len - 1];
+                level.selected = i;
+                level.scroll.pinned = true;
+            },
+            else => return false,
+        }
+        return true;
+    }
+
+    fn act(self: *Browser, action: Action) void {
         if (self.menu) |*menu| return self.handleMenu(menu, action);
         if (self.info) |*info| {
             if (info.handle(action)) return;
@@ -662,11 +775,15 @@ pub const Browser = struct {
 
         // Clay allows only 10 clip containers, so long texts are shortened instead.
         if (!loading and page == .search) {
-            self.search.?.layoutField(a, s, inner);
+            const room = self.layoutBack(inner, search_field_h * s, s);
+            self.search.?.layoutField(a, s, room);
+            ui.close();
             ui.leaf(line(inner, 20 * s));
         } else if (!on_home) {
             const title = if (loading) self.loading_title else if (self.levels.getLastOrNull()) |l| l.title else "Jellyfin";
-            self.textLine(title, 34 * s, ui.white, inner, 64 * s);
+            const room = self.layoutBack(inner, 64 * s, s);
+            self.textLine(title, 34 * s, ui.white, room, 64 * s);
+            ui.close();
         }
         defer if (self.menu) |*menu| self.layoutMenu(menu, w, h, s);
         defer if (self.info) |*info| info.layout(a, w, h, s);
@@ -679,24 +796,73 @@ pub const Browser = struct {
         } else if (page == .list) {
             self.layoutList(&self.levels.items[self.levels.items.len - 1], a, s, inner, h - pad - 64 * s - message_h);
         } else if (self.home) |home| {
-            self.layoutHome(home.rows, s, inner, h - top - message_h);
-        } else ui.text("Press select to try again", 24 * s, ui.grey);
+            self.layoutHome(home.rows, s, inner, inner + pad, h - top - message_h);
+        } else {
+            var retry = line(inner, 40 * s);
+            mouse.spot(&retry, .retry);
+            ui.open(retry);
+            ui.text(if (mouse.enabled) "Click here to try again" else "Press select to try again", 24 * s, if (mouse.over(.retry)) ui.white else ui.grey);
+            ui.close();
+        }
+    }
+
+    const search_field_h = 56;
+
+    /// Opens a line that starts with a back button for the mouse, if there is
+    /// a way back. Returns the width that is left.
+    fn layoutBack(self: *const Browser, w: f32, h: f32, s: f32) f32 {
+        const gap = 16 * s;
+        var outer = line(w, h);
+        outer.layout.childGap = @intFromFloat(gap);
+        ui.open(outer);
+        const useful = if (self.busy()) self.home != null or self.search != null else self.currentPage() != .home;
+        if (!mouse.enabled or !useful) return w;
+        const size = 44 * s;
+        roundButton(.back, &renderer.triangle_left, size, 14 * s, 18 * s, false);
+        return @max(w - size - gap, 1);
+    }
+
+    fn roundButton(target: mouse.Target, shape: *const renderer.Shape, size: f32, w: f32, h: f32, faint: bool) void {
+        var face = ui.box(size, size, if (mouse.over(target) and !faint) ui.hover else ui.dim, size / 2);
+        face.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        // The eye takes the middle of the area for the center, which is a third
+        // of the width away from the base. Moves it by a sixth.
+        const shift: u16 = @intFromFloat(@round(w / 3));
+        if (shape.* == renderer.triangle_right) face.layout.padding.left = shift else face.layout.padding.right = shift;
+        mouse.spot(&face, target);
+        ui.open(face);
+        var icon = ui.box(w, h, if (faint) ui.grey else ui.white, 0);
+        icon.custom.customData = @constCast(shape);
+        ui.leaf(icon);
+        ui.close();
     }
 
     fn layoutMenu(self: *Browser, menu: *const Menu, w: f32, h: f32, s: f32) void {
-        // Dims the page and centers the menu on it.
-        var shade = ui.box(w, h, .{ .r = 0, .g = 0, .b = 0, .a = 150 }, 0);
-        shade.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
-        shade.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
-        ui.open(shade);
-        defer ui.close();
-
         const row_h = 44 * s;
         const pad = 12 * s;
         const p: u16 = @intFromFloat(pad);
         const inner = 400 * s;
         const title_h = 40 * s;
-        var panel = ui.box(inner + 2 * pad, title_h + @as(f32, @floatFromInt(menu.count)) * row_h + 2 * pad, ui.panel, 12 * s);
+        const panel_w = inner + 2 * pad;
+        const panel_h = title_h + @as(f32, @floatFromInt(menu.count)) * row_h + 2 * pad;
+
+        var shade = ui.box(w, h, ui.none, 0);
+        shade.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
+        if (menu.at) |at| {
+            shade.layout.padding.left = @intFromFloat(@max(@min(at.x, w - panel_w), 0));
+            shade.layout.padding.top = @intFromFloat(@max(@min(at.y, h - panel_h), 0));
+        } else {
+            // Dims the page and centers the menu on it.
+            shade.backgroundColor = .{ .r = 0, .g = 0, .b = 0, .a = 150 };
+            shade.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        }
+        mouse.spot(&shade, .outside);
+        ui.open(shade);
+        defer ui.close();
+
+        var panel = ui.box(panel_w, panel_h, ui.panel, 12 * s);
+        if (menu.at != null) panel.backgroundColor.a = 255;
+        mouse.spot(&panel, .panel);
         panel.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
         panel.layout.padding = .{ .left = p, .right = p, .top = p, .bottom = p };
         ui.open(panel);
@@ -707,7 +873,8 @@ pub const Browser = struct {
         ui.text(fit(self.frame.allocator(), menu.item.Name orelse "?", 18 * s, inner - 32 * s), 18 * s, ui.grey);
         ui.close();
         for (menu.entries[0..menu.count], 0..) |entry, i| {
-            var row = ui.box(inner, row_h, if (i == menu.selected) ui.accent else ui.none, 8 * s);
+            var row = ui.box(inner, row_h, if (i == menu.selected) ui.accent else if (mouse.over(.{ .entry = i })) ui.dim else ui.none, 8 * s);
+            mouse.spot(&row, .{ .entry = i });
             row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
             row.layout.padding.left = @intFromFloat(16 * s);
             ui.open(row);
@@ -724,6 +891,7 @@ pub const Browser = struct {
 
     const row_title_h = 40;
     const search_w = 56; // search button, as high as the libraries
+    const card_gap = 12;
     const frame_w = 4; // border around the selected card
 
     fn cardSize(kind: RowKind) struct { w: f32, h: f32, labels: f32 } {
@@ -739,56 +907,103 @@ pub const Browser = struct {
         return row_title_h + size.h + 2 * frame_w + size.labels + 10;
     }
 
-    fn layoutHome(self: *Browser, rows: []const jellyfin.Row, s: f32, inner: f32, height: f32) void {
+    /// From one card to the next.
+    fn cardStep(kind: RowKind) f32 {
+        return cardSize(kind).w + 2 * frame_w + card_gap;
+    }
+
+    /// `inner` is the width without the margins, `edge` up to the right edge
+    /// of the screen.
+    fn layoutHome(self: *Browser, rows: []jellyfin.Row, s: f32, inner: f32, edge: f32, height: f32) void {
         if (rows.len == 0) return ui.text("No videos", 24 * s, ui.grey);
         // Scroll only as far as needed to show the selected row completely.
-        var first = self.row;
-        var used = rowHeight(rows[first]) * s;
-        while (first > 0) : (first -= 1) {
-            used += rowHeight(rows[first - 1]) * s;
-            if (used > height) break;
-        }
-        var y: f32 = 0;
-        for (rows[first..], first..) |row, i| {
-            if (y >= height) break;
-            const row_h = rowHeight(row) * s;
-            y += row_h;
-            var outer = ui.box(inner, row_h, ui.none, 0);
-            outer.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
-            ui.open(outer);
-            self.textLine(row.title, 20 * s, if (i == self.row) ui.white else ui.grey, inner, row_title_h * s);
+        self.scroll.update(rowTop(rows, firstRow(rows, self.row, height / s)), rowTop(rows, firstRow(rows, rows.len - 1, height / s)));
+        var first: usize = 0;
+        var y = -self.scroll.position;
+        while (first < rows.len - 1 and y + rowHeight(rows[first]) <= 0) : (first += 1) y += rowHeight(rows[first]);
 
-            const gap = 12 * s;
-            const step = (cardSize(row.kind).w + 2 * frame_w) * s + gap;
-            const button_w = (search_w + 2 * frame_w) * s;
-            const room = if (row.kind == .libraries) @max(inner - button_w - gap, 1) else inner;
-            ui.open(std.mem.zeroes(c.Clay_ElementDeclaration));
-            defer ui.close();
-            var cards = std.mem.zeroes(c.Clay_ElementDeclaration);
-            if (row.kind == .libraries) cards.layout.sizing.width = ui.fixed(room);
-            cards.layout.childGap = @intFromFloat(gap);
-            ui.open(cards);
-            // One more than fits, so it is visible that the row goes on.
-            const fits: usize = @intFromFloat(@max((room + gap) / step, 1));
-            const from = @min(row.selected -| fits / 2, row.items.len -| fits);
-            for (row.items[from..@min(from + fits + 1, row.items.len)], from..) |item, n| {
-                self.card(row, item, i == self.row and n == row.selected and !self.onButton(row), s);
-            }
-            ui.close();
-            if (row.kind == .libraries) searchButton(i == self.row and self.onButton(row), gap, s);
-            ui.close();
+        var all = ui.box(edge, height, ui.none, 0);
+        all.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        ui.openClip(all, 0, y * s);
+        defer ui.closeClip();
+        for (rows[first..], first..) |*row, i| {
+            if (y * s >= height or !ui.canClip()) break;
+            y += rowHeight(row.*);
+            self.layoutRow(row, i, s, inner, edge);
         }
     }
 
-    /// Right-aligned. Its background, up to the edge of the screen, hides a
-    /// library that does not fit.
-    fn searchButton(active: bool, gap: f32, s: f32) void {
-        const b = frame_w * s;
-        var cover = ui.box(gap + search_w * s + 2 * b + 48 * s, cardSize(.libraries).h * s + 2 * b, .{ .r = 0, .g = 0, .b = 0, .a = 255 }, 0);
-        cover.layout.padding.left = @intFromFloat(gap);
-        ui.open(cover);
+    fn layoutRow(self: *Browser, row: *jellyfin.Row, i: usize, s: f32, inner: f32, edge: f32) void {
+        const step = cardStep(row.kind);
+        const libraries = row.kind == .libraries;
+        const gap = card_gap * s;
+        const room = if (libraries) @max(inner - (search_w + 2 * frame_w) * s - gap, 1) else inner;
+        const fits: usize = @intFromFloat(@max((room / s + card_gap) / step, 1));
+        self.row_fits[@intFromEnum(row.kind)] = fits;
+        row.scroll.update(step * @as(f32, @floatFromInt(row.selected -| fits / 2)), step * @as(f32, @floatFromInt(row.items.len -| fits)));
+
+        var outer = ui.box(edge, rowHeight(row.*) * s, ui.none, 0);
+        outer.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        ui.open(outer);
         defer ui.close();
-        var border = ui.box(search_w * s + 2 * b, search_w * s + 2 * b, if (active) ui.accent else ui.none, search_w * s / 2 + b);
+        self.layoutRowTitle(row, i, inner, s);
+
+        var below = std.mem.zeroes(c.Clay_ElementDeclaration);
+        below.layout.childGap = @intFromFloat(gap);
+        ui.open(below);
+        defer ui.close();
+        // Beyond the margin, so it is visible that the row goes on.
+        const view = if (libraries) room else edge;
+        const window = row.scroll.window(step, view / s, row.items.len);
+        var cards = ui.box(view, (rowHeight(row.*) - row_title_h) * s, ui.none, 0);
+        cards.layout.childGap = @intFromFloat(gap);
+        ui.openClip(cards, -window.hidden * s, 0);
+        const on_button = self.onButton(row.*);
+        for (row.items[window.first..window.end], window.first..) |item, n| {
+            self.card(row.*, item, i == self.row and n == row.selected and !on_button, .{ .card = .{ .row = i, .item = n } }, s);
+        }
+        ui.closeClip();
+        if (libraries) searchButton(i == self.row and on_button, s);
+    }
+
+    fn rowTop(rows: []const jellyfin.Row, index: usize) f32 {
+        var y: f32 = 0;
+        for (rows[0..index]) |row| y += rowHeight(row);
+        return y;
+    }
+
+    /// The first row to show so that `last` is completely visible.
+    fn firstRow(rows: []const jellyfin.Row, last: usize, height: f32) usize {
+        var first = last;
+        var used = rowHeight(rows[first]);
+        while (first > 0) : (first -= 1) {
+            used += rowHeight(rows[first - 1]);
+            if (used > height) break;
+        }
+        return first;
+    }
+
+    /// With arrows for the mouse if the row goes on.
+    fn layoutRowTitle(self: *Browser, row: *const jellyfin.Row, i: usize, w: f32, s: f32) void {
+        const h = row_title_h * s;
+        const size = 28 * s;
+        const gap = 8 * s;
+        var outer = line(w, h);
+        outer.layout.childGap = @intFromFloat(gap);
+        ui.open(outer);
+        defer ui.close();
+        const arrows = mouse.enabled and row.scroll.last > 0;
+        const title_w = if (arrows) @max(w - 2 * (size + gap), 1) else w;
+        self.textLine(row.title, 20 * s, if (i == self.row) ui.white else ui.grey, title_w, h);
+        if (!arrows) return;
+        roundButton(.{ .shift = .{ .row = i, .forward = false } }, &renderer.triangle_left, size, 9 * s, 12 * s, row.scroll.goal <= 0);
+        roundButton(.{ .shift = .{ .row = i, .forward = true } }, &renderer.triangle_right, size, 9 * s, 12 * s, row.scroll.goal >= row.scroll.last);
+    }
+
+    fn searchButton(active: bool, s: f32) void {
+        const b = frame_w * s;
+        var border = ui.box(search_w * s + 2 * b, search_w * s + 2 * b, if (active) ui.accent else if (mouse.over(.search)) ui.hover else ui.none, search_w * s / 2 + b);
+        mouse.spot(&border, .search);
         border.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
         ui.open(border);
         defer ui.close();
@@ -801,7 +1016,7 @@ pub const Browser = struct {
         ui.leaf(icon);
     }
 
-    fn card(self: *Browser, row: jellyfin.Row, item: jellyfin.Item, active: bool, s: f32) void {
+    fn card(self: *Browser, row: jellyfin.Row, item: jellyfin.Item, active: bool, target: mouse.Target, s: f32) void {
         const a = self.frame.allocator();
         const size = cardSize(row.kind);
         const w = size.w * s;
@@ -810,10 +1025,11 @@ pub const Browser = struct {
 
         var outer = ui.box(w + 2 * b, h + 2 * b + size.labels * s, ui.none, 0);
         outer.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        mouse.spot(&outer, target);
         ui.open(outer);
         defer ui.close();
 
-        var border = ui.box(w + 2 * b, h + 2 * b, if (active) ui.accent else ui.none, 10 * s);
+        var border = ui.box(w + 2 * b, h + 2 * b, if (active) ui.accent else if (mouse.over(target)) ui.hover else ui.none, 10 * s);
         border.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
         ui.open(border);
         var picture = ui.box(w, h, ui.dim, 7 * s);
@@ -864,18 +1080,25 @@ pub const Browser = struct {
         ui.close();
     }
 
-    fn layoutList(self: *Browser, l: *const Level, a: std.mem.Allocator, s: f32, inner: f32, height: f32) void {
+    fn layoutList(self: *Browser, l: *Level, a: std.mem.Allocator, s: f32, inner: f32, height: f32) void {
         const pad = 48 * s;
-        const row_h = 52 * s;
+        const row_u = 52;
+        const row_h = row_u * s;
         const items = l.listing.items;
         if (items.len == 0) return ui.text("No videos", 24 * s, ui.grey);
 
         // Only the visible rows are declared; the selection stays centered.
         self.page = @intFromFloat(@max((height - pad / 2) / row_h, 1));
-        const first = @min(l.selected -| self.page / 2, items.len -| self.page);
-        for (items[first..@min(first + self.page, items.len)], first..) |item, i| {
+        l.scroll.update(@floatFromInt((l.selected -| self.page / 2) * row_u), @floatFromInt((items.len -| self.page) * row_u));
+        const window = l.scroll.window(row_u, @floatFromInt(self.page * row_u), items.len);
+        var list = ui.box(inner, @as(f32, @floatFromInt(self.page)) * row_h, ui.none, 0);
+        list.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        ui.openClip(list, 0, -window.hidden * s);
+        defer ui.closeClip();
+        for (items[window.first..window.end], window.first..) |item, i| {
             const active = i == l.selected;
-            var row = ui.box(inner, row_h, if (active) ui.accent else ui.none, 8 * s);
+            var row = ui.box(inner, row_h, if (active) ui.accent else if (mouse.over(.{ .item = i })) ui.dim else ui.none, 8 * s);
+            mouse.spot(&row, .{ .item = i });
             row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
             row.layout.padding.left = @intFromFloat(16 * s);
             row.layout.childGap = @intFromFloat(16 * s);

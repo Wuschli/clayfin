@@ -6,6 +6,8 @@ const ui = @import("ui.zig");
 const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
 const Images = @import("images.zig").Images;
+const mouse = @import("mouse.zig");
+const Scroll = @import("scroll.zig").Scroll;
 const Action = @import("keymap.zig").Action;
 
 const letters = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -33,6 +35,7 @@ pub const Search = struct {
     /// Null until something was found, or not found.
     listing: ?jellyfin.Listing = null,
     selected: usize = 0,
+    scroll: Scroll = .{},
     /// Go to the results as soon as they are there.
     eager: bool = false,
     /// Progress may have changed, so ask again.
@@ -111,6 +114,7 @@ pub const Search = struct {
         if (self.listing) |*listing| listing.deinit();
         self.listing = new;
         self.selected = selected;
+        if (self.delay) self.scroll = .{}; // another text
         if (new.items.len == 0) {
             if (self.focus == .results) self.focus = .keys;
         } else if (eager) self.focus = .results;
@@ -186,6 +190,19 @@ pub const Search = struct {
         }
     }
 
+    pub fn clickKey(self: *Search, row: usize, column: usize) void {
+        self.focus = .keys;
+        self.key_row = row;
+        self.key_column = column;
+        self.handleKeys(.select);
+    }
+
+    pub fn clickResult(self: *Search, index: usize) void {
+        self.focus = .results;
+        self.selected = index;
+        self.scroll.pinned = true;
+    }
+
     fn handleKeys(self: *Search, action: Action) void {
         const wide = self.key_row == letter_rows;
         switch (action) {
@@ -221,6 +238,7 @@ pub const Search = struct {
         const b = 3 * s;
         var border = ui.box(w, field_h * s, if (self.focus == .field) ui.accent else ui.none, 10 * s);
         border.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        mouse.spot(&border, .field);
         ui.open(border);
         defer ui.close();
         var field = ui.box(w - 2 * b, field_h * s - 2 * b, if (self.focus == .field) ui.panel else ui.dim, 8 * s);
@@ -236,7 +254,7 @@ pub const Search = struct {
     }
 
     /// Keyboard and results next to each other.
-    pub fn layout(self: *const Search, images: *Images, a: std.mem.Allocator, s: f32, w: f32, h: f32) void {
+    pub fn layout(self: *Search, images: *Images, a: std.mem.Allocator, s: f32, w: f32, h: f32) void {
         const gap = 32 * s;
         var both = ui.box(w, h, ui.none, 0);
         both.layout.childGap = @intFromFloat(gap);
@@ -259,42 +277,44 @@ pub const Search = struct {
             defer ui.close();
             const here = self.focus == .keys and r == self.key_row;
             if (r < letter_rows) {
-                for (0..columns) |i| key(letters[r * columns + i ..][0..1], key_size * s, here and i == self.key_column, s);
+                for (0..columns) |i| key(letters[r * columns + i ..][0..1], key_size * s, here and i == self.key_column, .{ .key = .{ .row = r, .column = i } }, s);
             } else for (std.enums.values(Wide), 0..) |wide, i| {
-                key(@tagName(wide), (2 * key_size + key_gap) * s, here and i == self.key_column / 2, s);
+                key(@tagName(wide), (2 * key_size + key_gap) * s, here and i == self.key_column / 2, .{ .key = .{ .row = r, .column = 2 * i } }, s);
             }
         }
     }
 
-    fn key(label: []const u8, w: f32, active: bool, s: f32) void {
-        var d = ui.box(w, key_size * s, if (active) ui.accent else ui.dim, 8 * s);
+    fn key(label: []const u8, w: f32, active: bool, target: mouse.Target, s: f32) void {
+        var d = ui.box(w, key_size * s, if (active) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 8 * s);
+        mouse.spot(&d, target);
         d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
         ui.open(d);
         ui.text(label, if (label.len == 1) 22 * s else 18 * s, ui.white);
         ui.close();
     }
 
-    fn layoutResults(self: *const Search, images: *Images, a: std.mem.Allocator, s: f32, w: f32, h: f32) void {
+    fn layoutResults(self: *Search, images: *Images, a: std.mem.Allocator, s: f32, w: f32, h: f32) void {
         const all = self.items();
         if (all.len == 0) {
             const hint = if (self.task != null) "Searching …" else if (self.listing != null) "No results" else return;
             return ui.text(hint, 24 * s, ui.grey);
         }
-        var list = ui.box(w, h, ui.none, 0);
-        list.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
-        ui.open(list);
-        defer ui.close();
-
         // Only the visible rows are declared; the selection stays centered.
         const visible: usize = @intFromFloat(@max(h / (row_h * s), 1));
-        const first = @min(self.selected -| visible / 2, all.len -| visible);
-        for (all[first..@min(first + visible, all.len)], first..) |item, i| {
+        self.scroll.update(@floatFromInt((self.selected -| visible / 2) * row_h), @floatFromInt((all.len -| visible) * row_h));
+        const window = self.scroll.window(row_h, @floatFromInt(visible * row_h), all.len);
+        var list = ui.box(w, @as(f32, @floatFromInt(visible * row_h)) * s, ui.none, 0);
+        list.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        ui.openClip(list, 0, -window.hidden * s);
+        defer ui.closeClip();
+        for (all[window.first..window.end], window.first..) |item, i| {
             const active = self.focus == .results and i == self.selected;
             const cover_w = 44;
             const cover_h = 66;
             const pad = 6 * s;
             const gap = 16 * s;
-            var row = ui.box(w, row_h * s, if (active) ui.accent else ui.none, 8 * s);
+            var row = ui.box(w, row_h * s, if (active) ui.accent else if (mouse.over(.{ .item = i })) ui.dim else ui.none, 8 * s);
+            mouse.spot(&row, .{ .item = i });
             row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
             row.layout.padding.left = @intFromFloat(pad);
             row.layout.childGap = @intFromFloat(gap);

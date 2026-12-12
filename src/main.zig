@@ -14,6 +14,8 @@ const stats = @import("stats.zig");
 const volume = @import("volume.zig");
 const state = @import("state.zig");
 const hidden = @import("hidden.zig");
+const mouse = @import("mouse.zig");
+const scroll = @import("scroll.zig");
 const Action = keymap.Action;
 
 const Row = enum { bar, buttons };
@@ -27,6 +29,8 @@ var duration: f64 = 0;
 var overlay = false;
 var hide_at: u64 = 0; // when the overlay disappears, in SDL ticks
 const overlay_ms = 4000;
+/// Where the mouse holds the progress bar, from 0 to 1.
+var drag: ?f64 = null;
 var playing: ?jellyfin.Play = null;
 /// Starts as soon as the current video has ended. Lives in `playing`.
 var queued: ?jellyfin.Item = null;
@@ -38,6 +42,7 @@ const hold_ms = 500;
 /// The key that is down, if SDL does not know it. Then SDL does not recognize
 /// its repetitions either.
 var raw_down: u16 = 0;
+var always_fullscreen = false; // DRM has no windows
 var wake_event: u32 = 0;
 
 fn check(ok: bool) !void {
@@ -139,9 +144,71 @@ fn released(pad: bool, code: u32) ?Action {
     return if (idle) .select else null;
 }
 
+/// Keeps the controls on the screen. Returns true if they were hidden.
+fn showOverlay() bool {
+    hide_at = c.SDL_GetTicks() + overlay_ms;
+    if (overlay) return false;
+    overlay = true;
+    row = .bar;
+    selected = .play;
+    return true;
+}
+
+fn press(mpv: *c.mpv_handle, button: Button) void {
+    switch (button) {
+        .play => command(mpv, &.{ "cycle", "pause" }),
+        .stop => command(mpv, &.{"stop"}),
+        .subtitles => if (subtitles.isOpen()) subtitles.close() else subtitles.open(),
+        .previous => skip(mpv, .previous),
+        .next => skip(mpv, .next),
+    }
+}
+
+fn chooseSubtitles(mpv: *c.mpv_handle, choice: subtitles.Choice) !void {
+    switch (choice) {
+        .none => {},
+        .off => command(mpv, &.{ "set", "sid", "no" }),
+        .track => |id| {
+            var buf: [24]u8 = undefined;
+            command(mpv, &.{ "set", "sid", try std.fmt.bufPrintZ(&buf, "{d}", .{id}) });
+        },
+    }
+}
+
+fn toggleFullscreen(window: *c.SDL_Window) void {
+    if (always_fullscreen) return;
+    _ = c.SDL_SetWindowFullscreen(window, c.SDL_GetWindowFlags(window) & c.SDL_WINDOW_FULLSCREEN == 0);
+}
+
+/// The left mouse button while a video runs.
+fn clickVideo(mpv: *c.mpv_handle, window: *c.SDL_Window, clicks: u8) !void {
+    _ = showOverlay();
+    if (mouse.pointed()) |target| switch (target) {
+        .button => |i| {
+            row = .buttons;
+            selected = @enumFromInt(i);
+            press(mpv, selected);
+        },
+        .bar => {
+            row = .bar;
+            drag = mouse.fraction(.bar);
+        },
+        .track => |i| try chooseSubtitles(mpv, subtitles.choose(i)),
+        else => {},
+    } else if (subtitles.isOpen()) {
+        subtitles.close();
+    } else {
+        // The second click of two undoes the first one.
+        command(mpv, &.{ "cycle", "pause" });
+        if (clicks == 2) toggleFullscreen(window);
+    }
+}
+
 fn drawButton(button: Button, s: f32) void {
     const focused = row == .buttons and selected == button;
-    var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else ui.dim, 26 * s);
+    const target: mouse.Target = .{ .button = @intFromEnum(button) };
+    var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
+    mouse.spot(&d, target);
     d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
     d.layout.childGap = @intFromFloat(if (button == .play) 6 * s else 2 * s);
     ui.open(d);
@@ -151,7 +218,11 @@ fn drawButton(button: Button, s: f32) void {
             ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
             triangle(15 * s, 18 * s, &renderer.triangle_left);
         },
-        .play => if (paused) triangle(19 * s, 22 * s, &renderer.triangle_right) else {
+        .play => if (paused) {
+            // Its visual center is not that of its box.
+            ui.leaf(ui.box(0.01, 22 * s, ui.none, 0));
+            triangle(19 * s, 22 * s, &renderer.triangle_right);
+        } else {
             ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
             ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
         },
@@ -173,6 +244,9 @@ fn triangle(w: f32, h: f32, direction: *const renderer.Shape) void {
 fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
     c.Clay_SetLayoutDimensions(.{ .width = w, .height = h });
     c.Clay_BeginLayout();
+    mouse.begin();
+    scroll.begin();
+    ui.begin();
     if (idle) {
         browser.layout(w, h);
     } else if (overlay) {
@@ -190,8 +264,10 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         const track_w = @max(w - 128 * s, 1);
         subtitles.layout(track_w, h - 220 * s, s);
         const thick: f32 = if (row == .bar) 16 * s else 8 * s;
-        ui.open(ui.box(track_w, thick, ui.dim, thick / 2));
-        const frac: f32 = if (duration > 0) @floatCast(std.math.clamp(position / duration, 0, 1)) else 0;
+        var track = ui.box(track_w, thick, ui.dim, thick / 2);
+        mouse.spotAround(&track, .bar, 10 * s);
+        ui.open(track);
+        const frac: f32 = if (drag) |d| @floatCast(d) else if (duration > 0) @floatCast(std.math.clamp(position / duration, 0, 1)) else 0;
         if (frac > 0) ui.leaf(ui.box(track_w * frac, thick, if (row == .bar) ui.accent else ui.white, thick / 2));
         ui.close();
 
@@ -226,6 +302,9 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                 const end: *c.mpv_event_end_file = @ptrCast(@alignCast(e.data));
                 if (end.reason == c.MPV_END_FILE_REASON_ERROR) browser.say("Playback failed.");
                 idle = true;
+                drag = null;
+                mouse.active = false;
+                mouse.stale = true;
                 subtitles.reset();
             },
             c.MPV_EVENT_FILE_LOADED => file_loaded = true,
@@ -280,6 +359,9 @@ pub fn main(init: std.process.Init) !void {
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--drm")) {
             drm = true;
+            always_fullscreen = true;
+        } else if (std.mem.eql(u8, arg, "--tv")) {
+            mouse.enabled = false;
         } else if (std.mem.eql(u8, arg, "--keys")) {
             keys_path = args.next() orelse return error.MissingKeysPath;
         } else if (std.mem.eql(u8, arg, "--mpv-config")) {
@@ -321,7 +403,7 @@ pub fn main(init: std.process.Init) !void {
 
     const window = c.SDL_CreateWindow("tv", 1280, 720, flags) orelse return error.Window;
     defer c.SDL_DestroyWindow(window);
-    _ = c.SDL_HideCursor(); // there is nothing to click on
+    if (!mouse.enabled) _ = c.SDL_HideCursor();
     const gl = c.SDL_GL_CreateContext(window) orelse return error.GlContext;
     defer _ = c.SDL_GL_DestroyContext(gl);
     _ = c.SDL_GL_SetSwapInterval(1);
@@ -420,7 +502,7 @@ pub fn main(init: std.process.Init) !void {
         var ev: c.SDL_Event = undefined;
         // Sleeps while there is nothing to do.
         var deadline: u64 = std.math.maxInt(u64);
-        if (overlay and !idle) deadline = hide_at;
+        if (overlay and !idle and drag == null) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         if (held) |hold| deadline = @min(deadline, hold.menu_at);
         var has = if (dirty)
@@ -455,6 +537,57 @@ pub fn main(init: std.process.Init) !void {
                 },
                 c.SDL_EVENT_GAMEPAD_BUTTON_UP => action = released(true, ev.gbutton.button),
                 c.SDL_EVENT_GAMEPAD_ADDED => _ = c.SDL_OpenGamepad(ev.gdevice.which),
+                c.SDL_EVENT_MOUSE_MOTION => if (mouse.enabled) {
+                    const density = c.SDL_GetWindowPixelDensity(window);
+                    if (mouse.moveTo(ev.motion.x * density, ev.motion.y * density) and (idle or paused)) dirty = true;
+                    if (idle or (ev.motion.xrel == 0 and ev.motion.yrel == 0)) continue;
+                    mouse.active = true;
+                    if (showOverlay()) dirty = true;
+                    if (drag != null) {
+                        drag = mouse.fraction(.bar);
+                        if (paused) dirty = true; // otherwise the next video frame shows it
+                    }
+                },
+                c.SDL_EVENT_MOUSE_BUTTON_DOWN => if (mouse.enabled) {
+                    held = null;
+                    switch (ev.button.button) {
+                        c.SDL_BUTTON_LEFT, c.SDL_BUTTON_RIGHT => {
+                            if (mouse.stale) continue;
+                            const left = ev.button.button == c.SDL_BUTTON_LEFT;
+                            if (!idle) {
+                                if (left) try clickVideo(mpv, window, ev.button.clicks);
+                            } else {
+                                mouse.stale = true;
+                                if (!left) browser.rightClick(mouse.pointed()) else if (mouse.pointed()) |t| browser.click(t, ev.button.clicks);
+                            }
+                            dirty = true;
+                        },
+                        c.SDL_BUTTON_X1 => action = .back,
+                        else => {},
+                    }
+                },
+                c.SDL_EVENT_MOUSE_BUTTON_UP => if (ev.button.button == c.SDL_BUTTON_LEFT) if (drag) |d| {
+                    drag = null;
+                    dirty = true;
+                    if (duration <= 0) continue;
+                    position = d * duration;
+                    var buf: [32]u8 = undefined;
+                    command(mpv, &.{ "seek", try std.fmt.bufPrintZ(&buf, "{d:.3}", .{position}), "absolute" });
+                },
+                c.SDL_EVENT_MOUSE_WHEEL => if (mouse.enabled) {
+                    var right = ev.wheel.x;
+                    var down = -ev.wheel.y;
+                    if (c.SDL_GetModState() & c.SDL_KMOD_SHIFT != 0 and right == 0) std.mem.swap(f32, &right, &down);
+                    if (idle) {
+                        browser.wheel(mouse.pointed(), right, down);
+                        mouse.stale = true;
+                        dirty = true;
+                    } else if (subtitles.isOpen()) {
+                        _ = showOverlay();
+                        subtitles.scrollBy(down * scroll.notch);
+                        dirty = true;
+                    } else if (ev.wheel.integer_y != 0) action = if (ev.wheel.integer_y > 0) .volume_up else .volume_down;
+                },
                 c.SDL_EVENT_WINDOW_EXPOSED, c.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => dirty = true,
                 else => {},
             }
@@ -471,7 +604,10 @@ pub fn main(init: std.process.Init) !void {
                     if (queued) |item| browser.playNext(item) else browser.playbackEnded();
                     queued = null;
                 }
-                if (browser.poll()) dirty = true;
+                if (browser.poll()) {
+                    dirty = true;
+                    mouse.stale = true;
+                }
                 if (images.poll() and idle) dirty = true;
                 if (file_loaded) {
                     file_loaded = false;
@@ -502,6 +638,8 @@ pub fn main(init: std.process.Init) !void {
                     if (video.series) |series| hidden.remove(init.io, series);
                     idle = false;
                     overlay = false;
+                    mouse.active = false;
+                    mouse.stale = true;
                 }
             }
             if (action) |a| {
@@ -515,45 +653,25 @@ pub fn main(init: std.process.Init) !void {
                     stats.visible = !stats.visible;
                     stats.reset();
                 } else if (a == .fullscreen) {
-                    // DRM is always fullscreen.
-                    const full = c.SDL_GetWindowFlags(window) & c.SDL_WINDOW_FULLSCREEN != 0;
-                    if (!drm) _ = c.SDL_SetWindowFullscreen(window, !full);
+                    toggleFullscreen(window);
                 } else if (idle) {
                     browser.handle(a);
+                    mouse.stale = true;
                 } else {
-                    const was_hidden = !overlay;
-                    overlay = true;
-                    hide_at = c.SDL_GetTicks() + overlay_ms;
-                    if (was_hidden) {
-                        row = if (a == .down) .buttons else .bar;
-                        selected = .play;
-                    }
+                    if (showOverlay() and a == .down) row = .buttons;
                     const in_menu = switch (a) {
                         .play_pause, .previous, .next => false, // always work
                         else => subtitles.isOpen(),
                     };
                     if (in_menu) {
-                        switch (subtitles.handle(a)) {
-                            .none => {},
-                            .off => command(mpv, &.{ "set", "sid", "no" }),
-                            .track => |id| {
-                                var buf: [24]u8 = undefined;
-                                command(mpv, &.{ "set", "sid", try std.fmt.bufPrintZ(&buf, "{d}", .{id}) });
-                            },
-                        }
+                        try chooseSubtitles(mpv, subtitles.handle(a));
                     } else switch (a) {
                         .up => row = .bar,
                         .down => row = .buttons,
                         .left => if (row == .bar) command(mpv, &.{ "seek", "-10" }) else moveFocus(-1),
                         .right => if (row == .bar) command(mpv, &.{ "seek", "10" }) else moveFocus(1),
                         .play_pause => command(mpv, &.{ "cycle", "pause" }),
-                        .select => if (row == .bar) command(mpv, &.{ "cycle", "pause" }) else switch (selected) {
-                            .play => command(mpv, &.{ "cycle", "pause" }),
-                            .stop => command(mpv, &.{"stop"}),
-                            .subtitles => subtitles.open(),
-                            .previous => skip(mpv, .previous),
-                            .next => skip(mpv, .next),
-                        },
+                        .select => if (row == .bar) command(mpv, &.{ "cycle", "pause" }) else press(mpv, selected),
                         .back => command(mpv, &.{"stop"}),
                         .previous => skip(mpv, .previous),
                         .next => skip(mpv, .next),
@@ -572,13 +690,19 @@ pub fn main(init: std.process.Init) !void {
             held = null;
             if (idle and browser.hasMenu()) {
                 browser.handle(.menu);
+                mouse.stale = true;
                 dirty = true;
             }
         };
-        if (overlay and !idle and c.SDL_GetTicks() >= hide_at) {
+        if (overlay and !idle and drag == null and c.SDL_GetTicks() >= hide_at) {
             overlay = false;
+            mouse.active = false;
             subtitles.close();
             dirty = true;
+        }
+        const cursor = mouse.enabled and (idle or mouse.active);
+        if (cursor != c.SDL_CursorVisible()) {
+            _ = if (cursor) c.SDL_ShowCursor() else c.SDL_HideCursor();
         }
         if (volume.expired()) {
             volume.save(init.io);
@@ -620,6 +744,9 @@ pub fn main(init: std.process.Init) !void {
             }
         }
         renderer.draw(layout(&browser, @floatFromInt(w), @floatFromInt(h)), w, h);
+        if (mouse.end() or scroll.moving) {
+            if (idle or paused) dirty = true; // otherwise with the next video frame
+        }
         try check(c.SDL_GL_SwapWindow(window));
         c.mpv_render_context_report_swap(mpv_gl);
         if (idle) images.endFrame() else stats.swapped(mpv, window, new_frame);

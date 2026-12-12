@@ -3,6 +3,7 @@
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const media_info = @import("media_info.zig");
+const Scroll = @import("scroll.zig").Scroll;
 
 pub const ticks_per_second = 10_000_000;
 
@@ -108,6 +109,7 @@ pub const Row = struct {
     kind: enum { libraries, wide, posters },
     items: []Item,
     selected: usize = 0,
+    scroll: Scroll = .{},
     next_up: bool = false,
 };
 

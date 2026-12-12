@@ -3,6 +3,8 @@ const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
 const fit = @import("text.zig").fit;
+const mouse = @import("mouse.zig");
+const Scroll = @import("scroll.zig").Scroll;
 const Action = @import("keymap.zig").Action;
 
 /// As sent by Jellyfin.
@@ -57,6 +59,7 @@ pub const Info = struct {
     /// First visible line, and how many fit.
     top: usize = 0,
     visible: usize = 1,
+    scroll: Scroll = .{},
 
     pub fn deinit(self: *Info) void {
         self.arena.deinit();
@@ -65,6 +68,9 @@ pub const Info = struct {
     /// Returns false if the page should be closed.
     pub fn handle(self: *Info, action: Action) bool {
         const last = self.lines.len -| self.visible;
+        // Go on from where the mouse scrolled to.
+        if (self.scroll.pinned) self.top = @intFromFloat(@round(self.scroll.goal / line_u));
+        self.scroll.pinned = false;
         switch (action) {
             .up => self.top -|= 1,
             .down => self.top = @min(self.top + 1, last),
@@ -76,14 +82,17 @@ pub const Info = struct {
         return true;
     }
 
+    const line_u = 26;
+
     pub fn layout(self: *Info, frame: std.mem.Allocator, w: f32, h: f32, s: f32) void {
         var shade = ui.box(w, h, .{ .r = 0, .g = 0, .b = 0, .a = 150 }, 0);
         shade.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
         shade.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        mouse.spot(&shade, .outside);
         ui.open(shade);
         defer ui.close();
 
-        const row_h = 26 * s;
+        const row_h = line_u * s;
         const title_h = 44 * s;
         const pad = 24 * s;
         const p: u16 = @intFromFloat(pad);
@@ -91,11 +100,15 @@ pub const Info = struct {
         const room = @max(h - 4 * pad - title_h, row_h);
         self.visible = @min(@as(usize, @intFromFloat(room / row_h)), self.lines.len);
         self.top = @min(self.top, self.lines.len - self.visible);
-        const list_h = @as(f32, @floatFromInt(self.visible)) * row_h;
+        self.scroll.update(@floatFromInt(self.top * line_u), @floatFromInt((self.lines.len - self.visible) * line_u));
+        const list_u: f32 = @floatFromInt(self.visible * line_u);
+        const window = self.scroll.window(line_u, list_u, self.lines.len);
+        const list_h = list_u * s;
 
         var panel = ui.box(inner + 2 * pad, title_h + list_h + 2 * pad, ui.panel, 12 * s);
         panel.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
         panel.layout.padding = .{ .left = p, .right = p, .top = p, .bottom = p };
+        mouse.spot(&panel, .panel);
         ui.open(panel);
         defer ui.close();
         ui.open(ui.box(inner, title_h, ui.none, 0));
@@ -109,8 +122,8 @@ pub const Info = struct {
         const label_w = 170 * s;
         var list = ui.box(inner - bar_w, list_h, ui.none, 0);
         list.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
-        ui.open(list);
-        for (self.lines[self.top..][0..self.visible]) |line| {
+        ui.openClip(list, 0, -window.hidden * s);
+        for (self.lines[window.first..window.end]) |line| {
             var row = ui.box(text_w, row_h, ui.none, 0);
             row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
             ui.open(row);
@@ -124,12 +137,12 @@ pub const Info = struct {
             } else ui.text(line.label, 18 * s, ui.accent);
             ui.close();
         }
-        ui.close();
+        ui.closeClip();
         if (self.visible == self.lines.len) return;
         // Scroll bar.
         const all: f32 = @floatFromInt(self.lines.len);
         var track = ui.box(bar_w, list_h, ui.dim, bar_w / 2);
-        track.layout.padding.top = @intFromFloat(list_h * @as(f32, @floatFromInt(self.top)) / all);
+        track.layout.padding.top = @intFromFloat(list_h * self.scroll.position / (all * line_u));
         ui.open(track);
         ui.leaf(ui.box(bar_w, list_h * @as(f32, @floatFromInt(self.visible)) / all, ui.grey, bar_w / 2));
         ui.close();
