@@ -4,6 +4,7 @@ const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
 const hidden = @import("hidden.zig");
+const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
 const Images = @import("images.zig").Images;
@@ -18,6 +19,7 @@ const Target = union(enum) {
     restart: jellyfin.Item,
     /// The first new episode of a series or season.
     first: jellyfin.Item,
+    info: jellyfin.Item,
 };
 
 const Entry = enum {
@@ -26,6 +28,7 @@ const Entry = enum {
     unplayed,
     library,
     hide,
+    info,
 
     fn label(entry: Entry) []const u8 {
         return switch (entry) {
@@ -34,6 +37,7 @@ const Entry = enum {
             .unplayed => "Mark as unplayed",
             .library => "Show in library",
             .hide => "Remove from Next Up",
+            .info => "Media info",
         };
     }
 };
@@ -57,6 +61,7 @@ const Menu = struct {
         if (item.played()) menu.add(.unplayed);
         if (on_home and item.SeriesId != null) menu.add(.library);
         if (next_up and item.SeriesId != null) menu.add(.hide);
+        menu.add(.info);
         return menu;
     }
 
@@ -86,12 +91,14 @@ const Result = union(enum) {
     home: jellyfin.Home,
     folder: jellyfin.Listing,
     video: jellyfin.Play,
+    info: Info,
 
     fn deinit(self: *Result) void {
         switch (self.*) {
             .home => |*home| home.deinit(),
             .folder => |*listing| listing.deinit(),
             .video => |*play| play.deinit(),
+            .info => |*info| info.deinit(),
         }
     }
 };
@@ -118,6 +125,8 @@ pub const Browser = struct {
     /// Its item belongs to the page below, which must not change meanwhile.
     menu: ?Menu = null,
     mark: Mark = .{},
+    /// Shown on top of the page.
+    info: ?Info = null,
     message_buf: [256]u8 = undefined,
     message: []const u8 = "",
     /// Formatted strings of the current frame.
@@ -135,6 +144,7 @@ pub const Browser = struct {
         self.levels.deinit(self.gpa);
         if (self.home) |*home| home.deinit();
         if (self.chosen) |*play| play.deinit();
+        if (self.info) |*info| info.deinit();
         self.frame.deinit();
     }
 
@@ -144,7 +154,7 @@ pub const Browser = struct {
         if (!self.silent) self.message = "";
         self.loading_title = switch (target) {
             .home => "Jellyfin",
-            .folder, .video, .restart, .first => |item| item.Name orelse "",
+            .folder, .video, .restart, .first, .info => |item| item.Name orelse "",
         };
         if (target == .home) {
             self.stale = false;
@@ -169,6 +179,7 @@ pub const Browser = struct {
                 break :blk .{ .video = play };
             },
             .first => |item| .{ .video = try self.client.playFirst(item) },
+            .info => |item| .{ .info = try self.client.mediaInfo(item) },
         };
     }
 
@@ -213,6 +224,7 @@ pub const Browser = struct {
                 self.fail(err);
             },
             .video => |play| self.chosen = play,
+            .info => |info| self.info = info,
         }
         return true;
     }
@@ -338,6 +350,7 @@ pub const Browser = struct {
 
     /// The highlighted item, if the page can be used right now.
     fn current(self: *const Browser) ?jellyfin.Item {
+        if (self.info != null) return null;
         if (self.loading != null and !self.silent) return null;
         if (self.levels.getLastOrNull()) |level| {
             const items = level.listing.items;
@@ -376,6 +389,7 @@ pub const Browser = struct {
                 self.menu = null;
                 switch (entry) {
                     .restart => self.load(.{ .restart = item }),
+                    .info => self.load(.{ .info = item }),
                     .played, .unplayed => {
                         self.setPlayed(item, entry == .played);
                         self.pageFree();
@@ -407,6 +421,12 @@ pub const Browser = struct {
 
     pub fn handle(self: *Browser, action: Action) void {
         if (self.menu) |*menu| return self.handleMenu(menu, action);
+        if (self.info) |*info| {
+            if (info.handle(action)) return;
+            info.deinit();
+            self.info = null;
+            return self.refresh();
+        }
         if (action == .menu) {
             self.message = "";
             self.menu = self.currentMenu();
@@ -522,6 +542,7 @@ pub const Browser = struct {
             self.textLine(title, 34 * s, ui.white, inner, 64 * s);
         }
         defer if (self.menu) |*menu| self.layoutMenu(menu, w, h, s);
+        defer if (self.info) |*info| info.layout(a, w, h, s);
         if (busy) return ui.text("Loading …", 24 * s, ui.grey);
         const message_h = if (self.message.len > 0) 52 * s else 0;
         if (self.message.len > 0) self.textLine(self.message, 24 * s, ui.white, inner, message_h);

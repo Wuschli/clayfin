@@ -2,6 +2,7 @@
 //! Calls block, but may run on several threads at once.
 const std = @import("std");
 const Config = @import("config.zig").Config;
+const media_info = @import("media_info.zig");
 
 pub const ticks_per_second = 10_000_000;
 
@@ -214,6 +215,10 @@ pub const Client = struct {
         return self.withSession(Play, fetchFirst, item);
     }
 
+    pub fn mediaInfo(self: *Client, item: Item) !media_info.Info {
+        return self.withSession(media_info.Info, fetchMediaInfo, item);
+    }
+
     /// Marks an item as played or not played. Both also forget its position.
     pub fn setPlayed(self: *Client, id: []const u8, played: bool) !void {
         // A late report from the last video would overwrite it.
@@ -367,6 +372,16 @@ pub const Client = struct {
             if (first == null) first = episode;
         }
         return first orelse if (episodes.len > 0) episodes[0] else null;
+    }
+
+    fn fetchMediaInfo(self: *Client, session: Session, item: Item) !media_info.Info {
+        var arena = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        const path = try std.fmt.allocPrint(a, "/Items/{s}?userId={s}", .{ item.Id, session.user_id });
+        const Reply = struct { MediaSources: ?[]const media_info.Source = null };
+        const reply = try self.request(a, Reply, session, path, null);
+        return media_info.init(arena, item.Name orelse "?", reply.MediaSources orelse &.{});
     }
 
     fn findNeighbours(self: *Client, a: std.mem.Allocator, session: Session, series: []const u8, target: *Play) !void {

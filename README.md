@@ -35,7 +35,8 @@ Started videos resume where you left off. The position is sent to Jellyfin every
 
 In "Recently Added", Enter on a show starts its first episode that was not watched yet.
 The menu key, or holding Enter, opens a menu for the selected video or show: play from the beginning,
-mark as played or unplayed, show in library, remove from Next Up.
+mark as played or unplayed, show in library, remove from Next Up,
+media info (Up/Down scroll, Left/Right page).
 Jellyfin cannot remove a show from Next Up, so that only affects Clayfin. The show is back once you play one of its episodes.
 To undo it, delete `~/.local/state/clayfin/hidden-next-up`.
 
