@@ -8,6 +8,7 @@ keyboard:
   back: [Escape, Backspace, AC Back]
   fullscreen: [F]
   play_pause: [Space]
+  stats: [I]
   quit: [Q, Power]
 gamepad:
   up: [dpup]

@@ -10,6 +10,7 @@ const Browser = @import("browser.zig").Browser;
 const Images = @import("images.zig").Images;
 const Reporter = @import("reporter.zig").Reporter;
 const subtitles = @import("subtitles.zig");
+const stats = @import("stats.zig");
 const Action = keymap.Action;
 
 const Row = enum { bar, buttons };
@@ -147,6 +148,7 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         ui.close();
         ui.close();
     }
+    if (!idle) stats.layout(h / 720);
     return c.Clay_EndLayout();
 }
 
@@ -170,13 +172,29 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                 subtitles.reset();
             },
             c.MPV_EVENT_FILE_LOADED => file_loaded = true,
+            c.MPV_EVENT_SEEK, c.MPV_EVENT_PLAYBACK_RESTART => {
+                stats.interrupt();
+                continue;
+            },
+            c.MPV_EVENT_GET_PROPERTY_REPLY => {
+                stats.reply(e);
+                continue;
+            },
             c.MPV_EVENT_PROPERTY_CHANGE => {
                 const prop: *c.mpv_event_property = @ptrCast(@alignCast(e.data));
                 const data = prop.data orelse continue;
                 switch (e.reply_userdata) {
-                    1 => position = @as(*f64, @ptrCast(@alignCast(data))).*,
+                    1 => {
+                        position = @as(*f64, @ptrCast(@alignCast(data))).*;
+                        // The next video frame redraws the bar anyway. Drawing
+                        // everything twice per frame would cost too much time.
+                        if (!paused) continue;
+                    },
                     2 => duration = @as(*f64, @ptrCast(@alignCast(data))).*,
-                    3 => paused = @as(*c_int, @ptrCast(@alignCast(data))).* != 0,
+                    3 => {
+                        paused = @as(*c_int, @ptrCast(@alignCast(data))).* != 0;
+                        stats.interrupt();
+                    },
                     4 => subtitles.update(@ptrCast(@alignCast(data))),
                     else => {},
                 }
@@ -199,6 +217,8 @@ pub fn main(init: std.process.Init) !void {
             drm = true;
         } else if (std.mem.eql(u8, arg, "--keys")) {
             keys_path = args.next() orelse return error.MissingKeysPath;
+        } else if (std.mem.eql(u8, arg, "--stats")) {
+            stats.visible = true;
         } else if (std.mem.eql(u8, arg, "--config")) {
             config_path = args.next() orelse return error.MissingConfigPath;
         } else {
@@ -301,6 +321,7 @@ pub fn main(init: std.process.Init) !void {
     browser.load(.home);
 
     var dirty = true;
+    var new_frame = false; // the next redraw shows a new video frame
     var running = true;
     while (running) {
         var ev: c.SDL_Event = undefined;
@@ -322,7 +343,10 @@ pub fn main(init: std.process.Init) !void {
                 else => {},
             }
             if (ev.type == wake_event) {
-                if (c.mpv_render_context_update(mpv_gl) & c.MPV_RENDER_UPDATE_FRAME != 0) dirty = true;
+                if (c.mpv_render_context_update(mpv_gl) & c.MPV_RENDER_UPDATE_FRAME != 0) {
+                    dirty = true;
+                    new_frame = true;
+                }
                 const was_idle = idle;
                 if (pollMpv(mpv, &browser) and (overlay or idle)) dirty = true;
                 if (!was_idle) reporter.update(position, paused);
@@ -348,6 +372,7 @@ pub fn main(init: std.process.Init) !void {
                     c.mpv_render_context_set_update_callback(mpv_gl, onMpvUpdate, null);
                     position = @as(f64, @floatFromInt(video.ticks)) / jellyfin.ticks_per_second;
                     duration = 0;
+                    stats.reset();
                     var url: [1024]u8 = undefined;
                     var header: [512]u8 = undefined;
                     var begin: [32]u8 = undefined;
@@ -365,6 +390,9 @@ pub fn main(init: std.process.Init) !void {
             if (action) |a| {
                 if (a == .quit) {
                     running = false;
+                } else if (a == .stats) {
+                    stats.visible = !stats.visible;
+                    stats.reset();
                 } else if (a == .fullscreen) {
                     // DRM is always fullscreen.
                     const full = c.SDL_GetWindowFlags(window) & c.SDL_WINDOW_FULLSCREEN != 0;
@@ -404,7 +432,7 @@ pub fn main(init: std.process.Init) !void {
                             },
                         },
                         .back => overlay = was_hidden,
-                        .fullscreen, .quit => unreachable,
+                        .fullscreen, .stats, .quit => unreachable,
                     }
                 }
                 dirty = true;
@@ -441,6 +469,7 @@ pub fn main(init: std.process.Init) !void {
         renderer.draw(layout(&browser, @floatFromInt(w), @floatFromInt(h)), w, h);
         try check(c.SDL_GL_SwapWindow(window));
         c.mpv_render_context_report_swap(mpv_gl);
-        if (idle) images.endFrame();
+        if (idle) images.endFrame() else stats.swapped(mpv, window, new_frame);
+        new_frame = false;
     }
 }

@@ -2,7 +2,7 @@
 const std = @import("std");
 const c = @import("c");
 
-pub const Action = enum { up, down, left, right, select, back, fullscreen, play_pause, quit };
+pub const Action = enum { up, down, left, right, select, back, fullscreen, play_pause, stats, quit };
 const Binding = struct { pad: bool, code: u32, action: Action };
 
 const defaults =
@@ -15,6 +15,7 @@ const defaults =
     \\  back: [Escape, Backspace, AC Back]
     \\  fullscreen: [F]
     \\  play_pause: [Space]
+    \\  stats: [I]
     \\  quit: [Q]
     \\gamepad:
     \\  up: [dpup]

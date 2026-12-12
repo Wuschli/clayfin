@@ -24,7 +24,7 @@ Run:
     ./run.sh            # window
     ./run.sh --drm      # DRM/KMS (from a TTY without a desktop)
 
-Options: `--config FILE` (default `config.yml`), `--keys FILE`.
+Options: `--config FILE` (default `config.yml`), `--keys FILE`, `--stats`.
 
 Start page: My Media, Continue Watching, Next Up and Recently Added per library. Arrows select, Enter opens.
 Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop and at the end.
@@ -33,6 +33,7 @@ Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter ope
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
 The controls hide after 4 s without a key press, or at once with Esc/Backspace.
 Episodes have buttons for the previous and next episode.
+I (or `--stats`) shows frame rate statistics and logs them every second.
 The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
 Controller: D-pad, A, B, Start.
