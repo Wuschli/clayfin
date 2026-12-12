@@ -225,19 +225,27 @@ pub const Client = struct {
         return self.withSession(media_info.Info, fetchMediaInfo, item);
     }
 
-    /// Marks an item as played or not played. Both also forget its position.
-    pub fn setPlayed(self: *Client, id: []const u8, played: bool) !void {
+    /// `reset` only forgets the position, the others do that as well.
+    pub const Change = enum { played, unplayed, reset };
+
+    pub fn change(self: *Client, id: []const u8, what: Change) !void {
         // A late report from the last video would overwrite it.
         try self.reported.wait(self.http.io);
-        return self.withSession(void, sendPlayed, .{ id, played });
+        return self.withSession(void, sendChange, .{ id, what });
     }
 
-    fn sendPlayed(self: *Client, session: Session, what: struct { []const u8, bool }) !void {
+    fn sendChange(self: *Client, session: Session, arg: struct { []const u8, Change }) !void {
         var scratch = std.heap.ArenaAllocator.init(self.gpa);
         defer scratch.deinit();
         const a = scratch.allocator();
-        const path = try std.fmt.allocPrint(a, "/UserPlayedItems/{s}?userId={s}", .{ what[0], session.user_id });
-        _ = if (what[1]) try self.send(a, session, path, "") else try self.sendAs(.DELETE, a, session, path, null);
+        const id, const what = arg;
+        const played = try std.fmt.allocPrint(a, "/UserPlayedItems/{s}?userId={s}", .{ id, session.user_id });
+        const data = try std.fmt.allocPrint(a, "/UserItems/{s}/UserData?userId={s}", .{ id, session.user_id });
+        _ = switch (what) {
+            .played => try self.send(a, session, played, ""),
+            .unplayed => try self.sendAs(.DELETE, a, session, played, null),
+            .reset => try self.send(a, session, data, "{\"PlaybackPositionTicks\":0}"),
+        };
     }
 
     /// Returns the bytes of a PNG, owned by the caller.

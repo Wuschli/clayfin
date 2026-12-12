@@ -27,6 +27,7 @@ const Target = union(enum) {
 
 const Entry = enum {
     restart,
+    reset,
     played,
     unplayed,
     library,
@@ -36,6 +37,7 @@ const Entry = enum {
     fn label(entry: Entry) []const u8 {
         return switch (entry) {
             .restart => "Play from the beginning",
+            .reset => "Reset progress",
             .played => "Mark as played",
             .unplayed => "Mark as unplayed",
             .library => "Show in library",
@@ -59,7 +61,10 @@ const Menu = struct {
             if (direct and show(item)) menu.add(.library);
             return menu;
         }
-        if (item.started()) menu.add(.restart);
+        if (item.started()) {
+            menu.add(.restart);
+            menu.add(.reset);
+        }
         if (item.started() or !item.played()) menu.add(.played);
         if (item.played()) menu.add(.unplayed);
         if (direct and item.SeriesId != null) menu.add(.library);
@@ -74,11 +79,11 @@ const Menu = struct {
     }
 };
 
-/// Saving whether an item was played, independent of what is loaded.
+/// Saving a changed played state or progress, independent of what is loaded.
 const Mark = struct {
     id_buf: [64]u8 = undefined,
     id_len: usize = 0,
-    played: bool = false,
+    what: jellyfin.Client.Change = .played,
     done: std.Io.Event = .unset,
     task: ?std.Io.Future(anyerror!void) = null,
 
@@ -261,12 +266,12 @@ pub const Browser = struct {
         return true;
     }
 
-    fn setPlayed(self: *Browser, item: jellyfin.Item, played: bool) void {
+    fn change(self: *Browser, item: jellyfin.Item, what: jellyfin.Client.Change) void {
         if (self.mark.task != null) return self.say("Still saving the last change, please try again.");
         if (item.Id.len > self.mark.id_buf.len) return self.fail(error.InvalidId);
         @memcpy(self.mark.id_buf[0..item.Id.len], item.Id);
         self.mark.id_len = item.Id.len;
-        self.mark.played = played;
+        self.mark.what = what;
         self.mark.done.reset();
         self.mark.task = self.io.concurrent(sendMark, .{self}) catch |err| return self.fail(err);
     }
@@ -276,7 +281,7 @@ pub const Browser = struct {
             self.mark.done.set(self.io);
             self.wake();
         }
-        return self.client.setPlayed(self.mark.id(), self.mark.played);
+        return self.client.change(self.mark.id(), self.mark.what);
     }
 
     fn pollMark(self: *Browser) bool {
@@ -299,7 +304,11 @@ pub const Browser = struct {
 
     fn applyMark(self: *const Browser, items: []jellyfin.Item) void {
         for (items) |*item| {
-            if (std.mem.eql(u8, item.Id, self.mark.id())) item.UserData = .{ .Played = self.mark.played };
+            if (std.mem.eql(u8, item.Id, self.mark.id())) item.UserData = .{ .Played = switch (self.mark.what) {
+                .played => true,
+                .unplayed => false,
+                .reset => item.played(),
+            } };
         }
     }
 
@@ -439,8 +448,12 @@ pub const Browser = struct {
                 switch (entry) {
                     .restart => self.load(.{ .restart = item }),
                     .info => self.load(.{ .info = item }),
-                    .played, .unplayed => {
-                        self.setPlayed(item, entry == .played);
+                    .reset, .played, .unplayed => {
+                        self.change(item, switch (entry) {
+                            .reset => .reset,
+                            .played => .played,
+                            else => .unplayed,
+                        });
                         self.pageFree();
                     },
                     .hide => {
