@@ -1,0 +1,442 @@
+const std = @import("std");
+const c = @import("c");
+const renderer = @import("renderer.zig");
+const keymap = @import("keymap.zig");
+const text = @import("text.zig");
+const ui = @import("ui.zig");
+const config = @import("config.zig");
+const jellyfin = @import("jellyfin.zig");
+const Browser = @import("browser.zig").Browser;
+const Images = @import("images.zig").Images;
+const Reporter = @import("reporter.zig").Reporter;
+const subtitles = @import("subtitles.zig");
+const Action = keymap.Action;
+
+const Row = enum { bar, buttons };
+const Button = enum { previous, play, next, stop, subtitles };
+var row: Row = .bar;
+var selected: Button = .play;
+var paused = false;
+var idle = true;
+var position: f64 = 0;
+var duration: f64 = 0;
+// Directions for the renderer's triangle.
+var triangle_right: f32 = 1;
+var triangle_left: f32 = -1;
+var overlay = false;
+var hide_at: u64 = 0; // when the overlay disappears, in SDL ticks
+const overlay_ms = 4000;
+var playing: ?jellyfin.Play = null;
+/// Starts as soon as the current video has ended. Lives in `playing`.
+var queued: ?jellyfin.Item = null;
+var file_loaded = false;
+var wake_event: u32 = 0;
+
+fn check(ok: bool) !void {
+    if (!ok) {
+        std.log.err("SDL: {s}", .{c.SDL_GetError()});
+        return error.Sdl;
+    }
+}
+
+fn getProcAddress(_: ?*anyopaque, name: [*c]const u8) callconv(.c) ?*anyopaque {
+    return @ptrCast(@constCast(c.SDL_GL_GetProcAddress(name)));
+}
+
+// Called from other threads: only wake the main loop.
+fn onMpvUpdate(_: ?*anyopaque) callconv(.c) void {
+    wake();
+}
+
+fn wake() void {
+    var ev = std.mem.zeroes(c.SDL_Event);
+    ev.type = wake_event;
+    _ = c.SDL_PushEvent(&ev);
+}
+
+fn onClayError(err: c.Clay_ErrorData) callconv(.c) void {
+    std.log.err("clay: {s}", .{err.errorText.chars[0..@intCast(err.errorText.length)]});
+}
+
+/// Episodes also get buttons for their neighbours.
+fn available(button: Button) bool {
+    const video = playing orelse return false;
+    return switch (button) {
+        .previous => video.previous != null,
+        .next => video.next != null,
+        else => true,
+    };
+}
+
+/// Moves the focus to the next available button, if there is one.
+fn moveFocus(step: i32) void {
+    var i: i32 = @intFromEnum(selected);
+    while (true) {
+        i += step;
+        if (i < 0 or i >= std.enums.values(Button).len) return;
+        const button: Button = @enumFromInt(i);
+        if (available(button)) {
+            selected = button;
+            return;
+        }
+    }
+}
+
+fn drawButton(button: Button) void {
+    const focused = row == .buttons and selected == button;
+    var d = ui.box(52, 52, if (focused) ui.accent else ui.dim, 26);
+    d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+    d.layout.childGap = if (button == .play) 6 else 2;
+    ui.open(d);
+    defer ui.close();
+    switch (button) {
+        .previous => {
+            ui.leaf(ui.box(3, 18, ui.white, 1));
+            triangle(15, 18, &triangle_left);
+        },
+        .play => if (paused) triangle(19, 22, &triangle_right) else {
+            ui.leaf(ui.box(6, 22, ui.white, 2));
+            ui.leaf(ui.box(6, 22, ui.white, 2));
+        },
+        .next => {
+            triangle(15, 18, &triangle_right);
+            ui.leaf(ui.box(3, 18, ui.white, 1));
+        },
+        .stop => ui.leaf(ui.box(18, 18, ui.white, 2)),
+        .subtitles => ui.text("CC", 19, if (subtitles.active() or focused) ui.white else ui.grey),
+    }
+}
+
+fn triangle(w: f32, h: f32, direction: *f32) void {
+    var d = ui.box(w, h, ui.white, 0);
+    d.custom.customData = direction;
+    ui.leaf(d);
+}
+
+fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
+    c.Clay_SetLayoutDimensions(.{ .width = w, .height = h });
+    c.Clay_BeginLayout();
+    if (idle) {
+        browser.layout(w, h);
+    } else if (overlay) {
+        var root = ui.box(w, h, ui.none, 0);
+        root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        root.layout.padding = .{ .left = 64, .right = 64, .top = 48, .bottom = 48 };
+        root.layout.childGap = 24;
+        root.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_BOTTOM };
+        ui.open(root);
+
+        // Padding, gaps, bar and buttons take about 220 pixels.
+        subtitles.layout(w - 128, h - 220);
+        const track_w = @max(w - 128, 1);
+        const thick: f32 = if (row == .bar) 16 else 8;
+        ui.open(ui.box(track_w, thick, ui.dim, thick / 2));
+        const frac: f32 = if (duration > 0) @floatCast(std.math.clamp(position / duration, 0, 1)) else 0;
+        if (frac > 0) ui.leaf(ui.box(track_w * frac, thick, if (row == .bar) ui.accent else ui.white, thick / 2));
+        ui.close();
+
+        var buttons = std.mem.zeroes(c.Clay_ElementDeclaration);
+        buttons.layout.childGap = 16;
+        ui.open(buttons);
+        for (std.enums.values(Button)) |button| {
+            if (available(button)) drawButton(button);
+        }
+        ui.close();
+        ui.close();
+    }
+    return c.Clay_EndLayout();
+}
+
+fn command(mpv: *c.mpv_handle, args: []const [*c]const u8) void {
+    var cmd = [_][*c]const u8{null} ** 8; // null-terminated
+    @memcpy(cmd[0..args.len], args);
+    _ = c.mpv_command_async(mpv, 0, &cmd);
+}
+
+// Returns true if something visible changed.
+fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
+    var changed = false;
+    while (true) {
+        const e: *c.mpv_event = c.mpv_wait_event(mpv, 0);
+        switch (e.event_id) {
+            c.MPV_EVENT_NONE => return changed,
+            c.MPV_EVENT_END_FILE => {
+                const end: *c.mpv_event_end_file = @ptrCast(@alignCast(e.data));
+                if (end.reason == c.MPV_END_FILE_REASON_ERROR) browser.say("Playback failed.");
+                idle = true;
+                subtitles.reset();
+            },
+            c.MPV_EVENT_FILE_LOADED => file_loaded = true,
+            c.MPV_EVENT_PROPERTY_CHANGE => {
+                const prop: *c.mpv_event_property = @ptrCast(@alignCast(e.data));
+                const data = prop.data orelse continue;
+                switch (e.reply_userdata) {
+                    1 => position = @as(*f64, @ptrCast(@alignCast(data))).*,
+                    2 => duration = @as(*f64, @ptrCast(@alignCast(data))).*,
+                    3 => paused = @as(*c_int, @ptrCast(@alignCast(data))).* != 0,
+                    4 => subtitles.update(@ptrCast(@alignCast(data))),
+                    else => {},
+                }
+            },
+            else => continue,
+        }
+        changed = true;
+    }
+}
+
+pub fn main(init: std.process.Init) !void {
+    const gpa = init.gpa;
+    var drm = false;
+    var config_path: []const u8 = "config.yml";
+    var keys_path: []const u8 = "keys.yml";
+    var args = init.minimal.args.iterate();
+    _ = args.skip();
+    while (args.next()) |arg| {
+        if (std.mem.eql(u8, arg, "--drm")) {
+            drm = true;
+        } else if (std.mem.eql(u8, arg, "--keys")) {
+            keys_path = args.next() orelse return error.MissingKeysPath;
+        } else if (std.mem.eql(u8, arg, "--config")) {
+            config_path = args.next() orelse return error.MissingConfigPath;
+        } else {
+            std.log.err("unknown argument '{s}'", .{arg});
+            std.process.exit(2);
+        }
+    }
+    const login = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
+
+    // DRM vs. window is only a choice of SDL video driver.
+    if (drm) try check(c.SDL_SetHint(c.SDL_HINT_VIDEO_DRIVER, "kmsdrm"));
+    try check(c.SDL_Init(c.SDL_INIT_VIDEO | c.SDL_INIT_GAMEPAD));
+    defer c.SDL_Quit();
+
+    try check(c.SDL_GL_SetAttribute(c.SDL_GL_CONTEXT_PROFILE_MASK, c.SDL_GL_CONTEXT_PROFILE_ES));
+    try check(c.SDL_GL_SetAttribute(c.SDL_GL_CONTEXT_MAJOR_VERSION, 3));
+    try check(c.SDL_GL_SetAttribute(c.SDL_GL_CONTEXT_MINOR_VERSION, 0));
+
+    // VAAPI interop needs EGL, also on X11.
+    _ = c.SDL_SetHint(c.SDL_HINT_VIDEO_FORCE_EGL, "1");
+
+    var flags: c.SDL_WindowFlags = c.SDL_WINDOW_OPENGL;
+    flags |= if (drm) c.SDL_WINDOW_FULLSCREEN else c.SDL_WINDOW_RESIZABLE;
+    keymap.load(init.io, gpa, keys_path);
+
+    const window = c.SDL_CreateWindow("tv", 1280, 720, flags) orelse return error.Window;
+    defer c.SDL_DestroyWindow(window);
+    const gl = c.SDL_GL_CreateContext(window) orelse return error.GlContext;
+    defer _ = c.SDL_GL_DestroyContext(gl);
+    _ = c.SDL_GL_SetSwapInterval(1);
+    try renderer.init();
+    try text.init(gpa);
+    defer text.deinit(gpa);
+
+    const clay_mem = try gpa.alloc(u8, c.Clay_MinMemorySize());
+    defer gpa.free(clay_mem);
+    _ = c.Clay_Initialize(
+        c.Clay_CreateArenaWithCapacityAndMemory(clay_mem.len, clay_mem.ptr),
+        .{ .width = 1280, .height = 720 },
+        .{ .errorHandlerFunction = onClayError },
+    );
+    c.Clay_SetMeasureTextFunction(text.measure, null);
+
+    const mpv = c.mpv_create() orelse return error.Mpv;
+    defer c.mpv_terminate_destroy(mpv);
+    _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
+    _ = c.mpv_set_option_string(mpv, "hwdec", "vaapi,auto-safe");
+    _ = c.mpv_set_option_string(mpv, "terminal", "yes");
+    _ = c.mpv_set_option_string(mpv, "keep-open", "no");
+    _ = c.mpv_set_option_string(mpv, "msg-level", "all=warn,vd=info");
+    if (c.mpv_initialize(mpv) < 0) return error.MpvInit;
+
+    var gl_init: c.mpv_opengl_init_params = .{ .get_proc_address = getProcAddress };
+    // Render node for VAAPI interop on DRM. Adjust the path if needed.
+    const render_fd = if (drm) std.c.open("/dev/dri/renderD128", .{ .ACCMODE = .RDWR }) else -1;
+    defer if (render_fd >= 0) {
+        _ = std.c.close(render_fd);
+    };
+    var drm_params: c.mpv_opengl_drm_params_v2 = .{ .fd = -1, .crtc_id = -1, .connector_id = -1, .render_fd = render_fd };
+    // Native display handle, needed for zero-copy VAAPI.
+    var native: c.mpv_render_param = .{ .type = c.MPV_RENDER_PARAM_INVALID, .data = null };
+    const props = c.SDL_GetWindowProperties(window);
+    if (drm) {
+        native = .{ .type = c.MPV_RENDER_PARAM_DRM_DISPLAY_V2, .data = &drm_params };
+    } else if (c.SDL_GetPointerProperty(props, c.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null)) |d| {
+        native = .{ .type = c.MPV_RENDER_PARAM_WL_DISPLAY, .data = d };
+    } else if (c.SDL_GetPointerProperty(props, c.SDL_PROP_WINDOW_X11_DISPLAY_POINTER, null)) |d| {
+        native = .{ .type = c.MPV_RENDER_PARAM_X11_DISPLAY, .data = d };
+    }
+    var params = [_]c.mpv_render_param{
+        .{ .type = c.MPV_RENDER_PARAM_API_TYPE, .data = @ptrCast(@constCast(c.MPV_RENDER_API_TYPE_OPENGL_NEXT)) },
+        .{ .type = c.MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, .data = &gl_init },
+        native,
+        .{ .type = c.MPV_RENDER_PARAM_INVALID, .data = null },
+    };
+    var mpv_gl: ?*c.mpv_render_context = null;
+    if (c.mpv_render_context_create(&mpv_gl, mpv, &params) < 0) return error.MpvRender;
+    // Must be freed before mpv_terminate_destroy (defers run in reverse).
+    defer c.mpv_render_context_free(mpv_gl);
+
+    wake_event = c.SDL_RegisterEvents(1);
+    c.mpv_render_context_set_update_callback(mpv_gl, onMpvUpdate, null);
+    c.mpv_set_wakeup_callback(mpv, onMpvUpdate, null);
+    _ = c.mpv_observe_property(mpv, 1, "time-pos", c.MPV_FORMAT_DOUBLE);
+    _ = c.mpv_observe_property(mpv, 2, "duration", c.MPV_FORMAT_DOUBLE);
+    _ = c.mpv_observe_property(mpv, 3, "pause", c.MPV_FORMAT_FLAG);
+    _ = c.mpv_observe_property(mpv, 4, "track-list", c.MPV_FORMAT_NODE);
+
+    var client = try jellyfin.Client.init(init.io, gpa, init.arena.allocator(), login);
+    defer client.deinit();
+    var images: Images = .{ .io = init.io, .gpa = gpa, .client = &client, .wake = wake };
+    defer images.deinit();
+    // Runs on every way out, so the position is never lost.
+    var reporter: Reporter = .{ .io = init.io, .client = &client };
+    defer reporter.finish();
+    var browser: Browser = .{ .io = init.io, .gpa = gpa, .client = &client, .images = &images, .wake = wake, .frame = .init(gpa) };
+    defer browser.deinit();
+    defer if (playing) |*video| video.deinit();
+    browser.load(.home);
+
+    var dirty = true;
+    var running = true;
+    while (running) {
+        var ev: c.SDL_Event = undefined;
+        // Sleeps while there is nothing to do.
+        var has = if (dirty)
+            c.SDL_PollEvent(&ev)
+        else if (overlay and !idle)
+            c.SDL_WaitEventTimeout(&ev, @intCast(hide_at -| c.SDL_GetTicks()))
+        else
+            c.SDL_WaitEvent(&ev);
+        while (has) : (has = c.SDL_PollEvent(&ev)) {
+            var action: ?Action = null;
+            switch (ev.type) {
+                c.SDL_EVENT_QUIT => running = false,
+                c.SDL_EVENT_KEY_DOWN => action = keymap.find(false, ev.key.key),
+                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => action = keymap.find(true, ev.gbutton.button),
+                c.SDL_EVENT_GAMEPAD_ADDED => _ = c.SDL_OpenGamepad(ev.gdevice.which),
+                c.SDL_EVENT_WINDOW_EXPOSED, c.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED => dirty = true,
+                else => {},
+            }
+            if (ev.type == wake_event) {
+                if (c.mpv_render_context_update(mpv_gl) & c.MPV_RENDER_UPDATE_FRAME != 0) dirty = true;
+                const was_idle = idle;
+                if (pollMpv(mpv, &browser) and (overlay or idle)) dirty = true;
+                if (!was_idle) reporter.update(position, paused);
+                if (!was_idle and idle) {
+                    reporter.stop();
+                    if (queued) |item| browser.playNext(item) else browser.playbackEnded();
+                    queued = null;
+                }
+                if (browser.poll()) dirty = true;
+                if (images.poll() and idle) dirty = true;
+                if (file_loaded) {
+                    file_loaded = false;
+                    // "auto" only adds them, without selecting one.
+                    if (playing) |video| for (video.subtitles) |s| command(mpv, &.{ "sub-add", s.url, "auto", s.title });
+                }
+                if (browser.takeChosen()) |video| {
+                    if (playing) |*old| old.deinit();
+                    playing = video;
+                    // Fresh renderer, so no VO or hwdec state survives a stop.
+                    c.mpv_render_context_free(mpv_gl);
+                    mpv_gl = null;
+                    if (c.mpv_render_context_create(&mpv_gl, mpv, &params) < 0) return error.MpvRender;
+                    c.mpv_render_context_set_update_callback(mpv_gl, onMpvUpdate, null);
+                    position = @as(f64, @floatFromInt(video.ticks)) / jellyfin.ticks_per_second;
+                    duration = 0;
+                    var url: [1024]u8 = undefined;
+                    var header: [512]u8 = undefined;
+                    var begin: [32]u8 = undefined;
+                    _ = c.mpv_set_property_string(mpv, "http-header-fields", try client.streamHeader(&header));
+                    _ = c.mpv_set_property_string(mpv, "start", try std.fmt.bufPrintZ(&begin, "{d:.3}", .{position}));
+                    // Every video starts without subtitles.
+                    _ = c.mpv_set_property_string(mpv, "sid", "no");
+                    command(mpv, &.{ "loadfile", try client.streamUrl(&url, video.id) });
+                    command(mpv, &.{ "set", "pause", "no" });
+                    reporter.start(video.id, video.ticks);
+                    idle = false;
+                    overlay = false;
+                }
+            }
+            if (action) |a| {
+                if (a == .quit) {
+                    running = false;
+                } else if (a == .fullscreen) {
+                    // DRM is always fullscreen.
+                    const full = c.SDL_GetWindowFlags(window) & c.SDL_WINDOW_FULLSCREEN != 0;
+                    if (!drm) _ = c.SDL_SetWindowFullscreen(window, !full);
+                } else if (idle) {
+                    browser.handle(a);
+                } else {
+                    const was_hidden = !overlay;
+                    overlay = true;
+                    hide_at = c.SDL_GetTicks() + overlay_ms;
+                    if (was_hidden) {
+                        row = if (a == .down) .buttons else .bar;
+                        selected = .play;
+                    }
+                    if (subtitles.isOpen() and a != .play_pause) {
+                        switch (subtitles.handle(a)) {
+                            .none => {},
+                            .off => command(mpv, &.{ "set", "sid", "no" }),
+                            .track => |id| {
+                                var buf: [24]u8 = undefined;
+                                command(mpv, &.{ "set", "sid", try std.fmt.bufPrintZ(&buf, "{d}", .{id}) });
+                            },
+                        }
+                    } else switch (a) {
+                        .up => row = .bar,
+                        .down => row = .buttons,
+                        .left => if (row == .bar) command(mpv, &.{ "seek", "-10" }) else moveFocus(-1),
+                        .right => if (row == .bar) command(mpv, &.{ "seek", "10" }) else moveFocus(1),
+                        .play_pause => command(mpv, &.{ "cycle", "pause" }),
+                        .select => if (row == .bar) command(mpv, &.{ "cycle", "pause" }) else switch (selected) {
+                            .play => command(mpv, &.{ "cycle", "pause" }),
+                            .stop => command(mpv, &.{"stop"}),
+                            .subtitles => subtitles.open(),
+                            .previous, .next => {
+                                queued = if (selected == .next) playing.?.next else playing.?.previous;
+                                command(mpv, &.{"stop"});
+                            },
+                        },
+                        .back => overlay = was_hidden,
+                        .fullscreen, .quit => unreachable,
+                    }
+                }
+                dirty = true;
+            }
+        }
+        if (overlay and !idle and c.SDL_GetTicks() >= hide_at) {
+            overlay = false;
+            subtitles.close();
+            dirty = true;
+        }
+        if (!dirty or !running) continue;
+        dirty = false;
+
+        var w: c_int = 0;
+        var h: c_int = 0;
+        _ = c.SDL_GetWindowSizeInPixels(window, &w, &h);
+
+        var fbo: c.mpv_opengl_fbo = .{ .fbo = 0, .w = w, .h = h };
+        var flip: c_int = 1;
+        var frame = [_]c.mpv_render_param{
+            .{ .type = c.MPV_RENDER_PARAM_OPENGL_FBO, .data = &fbo },
+            .{ .type = c.MPV_RENDER_PARAM_FLIP_Y, .data = &flip },
+            .{ .type = c.MPV_RENDER_PARAM_INVALID, .data = null },
+        };
+        if (idle) {
+            // Nothing loaded: the browser needs an empty background.
+            c.glBindFramebuffer(c.GL_FRAMEBUFFER, 0);
+            c.glDisable(c.GL_SCISSOR_TEST);
+            c.glClearColor(0, 0, 0, 1);
+            c.glClear(c.GL_COLOR_BUFFER_BIT);
+        } else {
+            _ = c.mpv_render_context_render(mpv_gl, &frame);
+        }
+        renderer.draw(layout(&browser, @floatFromInt(w), @floatFromInt(h)), w, h);
+        try check(c.SDL_GL_SwapWindow(window));
+        c.mpv_render_context_report_swap(mpv_gl);
+        if (idle) images.endFrame();
+    }
+}

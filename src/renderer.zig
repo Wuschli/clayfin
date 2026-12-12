@@ -1,0 +1,157 @@
+//! Minimal Clay renderer: rounded rectangles, images and text, one draw call per quad.
+const c = @import("c");
+const text = @import("text.zig");
+const Image = @import("images.zig").Image;
+
+const vs =
+    \\#version 300 es
+    \\uniform vec4 rect; uniform vec2 screen; uniform vec4 uv;
+    \\out vec2 local; out vec2 tex;
+    \\void main() {
+    \\  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+    \\  local = (q - 0.5) * rect.zw;
+    \\  tex = uv.xy + q * uv.zw;
+    \\  vec2 p = (rect.xy + q * rect.zw) / screen * 2.0 - 1.0;
+    \\  gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+    \\}
+;
+const fs =
+    \\#version 300 es
+    \\precision highp float;
+    \\uniform vec4 rect; uniform vec4 color; uniform float radius; uniform float tri;
+    \\uniform bool glyph; uniform bool image; uniform sampler2D atlas;
+    \\in vec2 local; in vec2 tex; out vec4 frag;
+    \\void main() {
+    \\  if (glyph) { frag = vec4(color.rgb, color.a * texture(atlas, tex).r); return; }
+    \\  vec2 d = abs(local) - rect.zw * 0.5 + radius;
+    \\  float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+    \\  float x = local.x * tri;
+    \\  if (tri != 0.0) dist = max(abs(local.y) - rect.w * 0.5 * (0.5 - x / rect.z), -x - rect.z * 0.5);
+    \\  vec4 fill = image ? texture(atlas, tex) : color;
+    \\  frag = vec4(fill.rgb, fill.a * clamp(0.5 - dist, 0.0, 1.0));
+    \\}
+;
+
+var program: c.GLuint = 0;
+var vao: c.GLuint = 0;
+var u_rect: c.GLint = 0;
+var u_screen: c.GLint = 0;
+var u_color: c.GLint = 0;
+var u_radius: c.GLint = 0;
+var u_tri: c.GLint = 0;
+var u_uv: c.GLint = 0;
+var u_glyph: c.GLint = 0;
+var u_image: c.GLint = 0;
+
+fn compile(kind: c.GLenum, src: [*:0]const u8) !c.GLuint {
+    const s = c.glCreateShader(kind);
+    var ptr: [*c]const u8 = src;
+    c.glShaderSource(s, 1, &ptr, null);
+    c.glCompileShader(s);
+    var ok: c.GLint = 0;
+    c.glGetShaderiv(s, c.GL_COMPILE_STATUS, &ok);
+    if (ok == 0) return error.ShaderCompile;
+    return s;
+}
+
+pub fn init() !void {
+    program = c.glCreateProgram();
+    c.glAttachShader(program, try compile(c.GL_VERTEX_SHADER, vs));
+    c.glAttachShader(program, try compile(c.GL_FRAGMENT_SHADER, fs));
+    c.glLinkProgram(program);
+    var ok: c.GLint = 0;
+    c.glGetProgramiv(program, c.GL_LINK_STATUS, &ok);
+    if (ok == 0) return error.ShaderLink;
+    u_rect = c.glGetUniformLocation(program, "rect");
+    u_screen = c.glGetUniformLocation(program, "screen");
+    u_color = c.glGetUniformLocation(program, "color");
+    u_radius = c.glGetUniformLocation(program, "radius");
+    u_tri = c.glGetUniformLocation(program, "tri");
+    u_uv = c.glGetUniformLocation(program, "uv");
+    u_glyph = c.glGetUniformLocation(program, "glyph");
+    u_image = c.glGetUniformLocation(program, "image");
+    c.glGenVertexArrays(1, &vao);
+}
+
+fn drawText(b: c.Clay_BoundingBox, data: c.Clay_TextRenderData) void {
+    const col = data.textColor;
+    c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
+    c.glUniform1i(u_glyph, 1);
+    // Whole pixels keep the glyphs sharp.
+    var x = @round(b.x);
+    const baseline = @round(b.y) + text.ascent(data.fontSize);
+    const scale = 1.0 / @as(f32, text.atlas_size);
+    var it = text.iterate(data.stringContents);
+    while (it.nextCodepoint()) |cp| {
+        const g = text.glyph(data.fontSize, cp);
+        if (g.w > 0) {
+            const gw: f32 = @floatFromInt(g.w);
+            const gh: f32 = @floatFromInt(g.h);
+            c.glUniform4f(u_rect, x + @as(f32, @floatFromInt(g.left)), baseline - @as(f32, @floatFromInt(g.top)), gw, gh);
+            c.glUniform4f(u_uv, @as(f32, @floatFromInt(g.x)) * scale, @as(f32, @floatFromInt(g.y)) * scale, gw * scale, gh * scale);
+            c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
+        }
+        x += g.advance;
+    }
+    c.glUniform1i(u_glyph, 0);
+}
+
+fn drawImage(b: c.Clay_BoundingBox, data: c.Clay_ImageRenderData) void {
+    const image: *const Image = @ptrCast(@alignCast(data.imageData));
+    // Fill the box and cut off what sticks out.
+    const scale = @max(b.width / image.w, b.height / image.h);
+    const u = b.width / (image.w * scale);
+    const v = b.height / (image.h * scale);
+    c.glBindTexture(c.GL_TEXTURE_2D, image.texture);
+    c.glUniform1i(u_image, 1);
+    c.glUniform1f(u_tri, 0);
+    c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
+    c.glUniform4f(u_uv, (1 - u) / 2, (1 - v) / 2, u, v);
+    c.glUniform1f(u_radius, data.cornerRadius.topLeft);
+    c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
+    c.glUniform1i(u_image, 0);
+    text.bind();
+}
+
+pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
+    // mpv leaves GL state behind, so set everything we rely on.
+    c.glBindFramebuffer(c.GL_FRAMEBUFFER, 0);
+    c.glViewport(0, 0, w, h);
+    c.glDisable(c.GL_SCISSOR_TEST);
+    c.glDisable(c.GL_DEPTH_TEST);
+    c.glDisable(c.GL_CULL_FACE);
+    c.glEnable(c.GL_BLEND);
+    c.glBlendEquation(c.GL_FUNC_ADD);
+    c.glBlendFunc(c.GL_SRC_ALPHA, c.GL_ONE_MINUS_SRC_ALPHA);
+    c.glUseProgram(program);
+    c.glBindVertexArray(vao);
+    text.bind();
+    c.glUniform2f(u_screen, @floatFromInt(w), @floatFromInt(h));
+
+    const len: usize = @intCast(cmds.length);
+    for (cmds.internalArray[0..len]) |cmd| {
+        // TODO: borders, scissor
+        if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_TEXT) {
+            drawText(cmd.boundingBox, cmd.renderData.text);
+            continue;
+        }
+        if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_IMAGE) {
+            drawImage(cmd.boundingBox, cmd.renderData.image);
+            continue;
+        }
+        const tri = cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_CUSTOM;
+        if (!tri and cmd.commandType != c.CLAY_RENDER_COMMAND_TYPE_RECTANGLE) continue;
+        const b = cmd.boundingBox;
+        const col = if (tri) cmd.renderData.custom.backgroundColor else cmd.renderData.rectangle.backgroundColor;
+        const radius = if (tri) 0 else cmd.renderData.rectangle.cornerRadius.topLeft;
+        // The only custom element is a triangle; its data is the direction.
+        c.glUniform1f(u_tri, if (tri) @as(*const f32, @ptrCast(@alignCast(cmd.renderData.custom.customData))).* else 0);
+        c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
+        c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
+        c.glUniform1f(u_radius, radius);
+        c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
+    }
+    c.glBindTexture(c.GL_TEXTURE_2D, 0);
+    c.glBindVertexArray(0);
+    c.glUseProgram(0);
+}

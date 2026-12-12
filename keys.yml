@@ -1,0 +1,19 @@
+# Key names as in SDL. Actions not listed keep their defaults.
+keyboard:
+  up: [Up]
+  down: [Down]
+  left: [Left]
+  right: [Right]
+  select: [Return, Select]
+  back: [Escape, Backspace, AC Back]
+  fullscreen: [F]
+  play_pause: [Space]
+  quit: [Q]
+gamepad:
+  up: [dpup]
+  down: [dpdown]
+  left: [dpleft]
+  right: [dpright]
+  select: [a]
+  back: [b]
+  quit: [start]

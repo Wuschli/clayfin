@@ -1,0 +1,8 @@
+#include <SDL3/SDL.h>
+#include <GLES3/gl3.h>
+#include <mpv/client.h>
+#include <mpv/render_gl.h>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <fontconfig/fontconfig.h>
+#include "clay.h"

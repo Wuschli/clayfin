@@ -1,0 +1,421 @@
+//! Small Jellyfin client: login, listings, images, stream URLs.
+//! Calls block, but may run on several threads at once.
+const std = @import("std");
+const Config = @import("config.zig").Config;
+
+pub const ticks_per_second = 10_000_000;
+
+pub const Item = struct {
+    Id: []const u8,
+    Name: ?[]const u8 = null,
+    Type: []const u8 = "",
+    CollectionType: ?[]const u8 = null,
+    MediaType: ?[]const u8 = null,
+    LocationType: ?[]const u8 = null,
+    IsFolder: ?bool = null,
+    SeriesId: ?[]const u8 = null,
+    SeriesName: ?[]const u8 = null,
+    ParentIndexNumber: ?i64 = null,
+    IndexNumber: ?i64 = null,
+    ProductionYear: ?i64 = null,
+    RunTimeTicks: ?i64 = null,
+    UserData: ?struct { PlaybackPositionTicks: ?i64 = null, PlayedPercentage: ?f64 = null } = null,
+    ImageTags: ?struct { Primary: ?[]const u8 = null, Thumb: ?[]const u8 = null } = null,
+    BackdropImageTags: ?[]const []const u8 = null,
+    SeriesPrimaryImageTag: ?[]const u8 = null,
+    ParentThumbItemId: ?[]const u8 = null,
+    ParentThumbImageTag: ?[]const u8 = null,
+    ParentBackdropItemId: ?[]const u8 = null,
+    ParentBackdropImageTags: ?[]const []const u8 = null,
+
+    pub fn folder(item: Item) bool {
+        return item.IsFolder orelse false;
+    }
+
+    pub fn is(item: Item, kind: []const u8) bool {
+        return std.mem.eql(u8, item.Type, kind);
+    }
+
+    fn collection(item: Item, kind: []const u8) bool {
+        return std.mem.eql(u8, item.CollectionType orelse return false, kind);
+    }
+
+    const Image = struct { id: []const u8, kind: []const u8, tag: []const u8 };
+
+    fn image(item: Item, wide: bool) ?Image {
+        const episode = item.is("Episode");
+        if (!wide and (episode or item.is("Season"))) {
+            if (item.SeriesId) |id| if (item.SeriesPrimaryImageTag) |tag| return .{ .id = id, .kind = "Primary", .tag = tag };
+        }
+        const tags = item.ImageTags;
+        const primary: ?Image = if (tags) |t| if (t.Primary) |tag| .{ .id = item.Id, .kind = "Primary", .tag = tag } else null else null;
+        // The primary image of an episode is a still, otherwise it is a poster.
+        if (!wide or episode) if (primary) |p| return p;
+        if (wide) {
+            if (tags) |t| if (t.Thumb) |tag| return .{ .id = item.Id, .kind = "Thumb", .tag = tag };
+            if (firstTag(item.BackdropImageTags)) |tag| return .{ .id = item.Id, .kind = "Backdrop", .tag = tag };
+            if (item.ParentThumbItemId) |id| if (item.ParentThumbImageTag) |tag| return .{ .id = id, .kind = "Thumb", .tag = tag };
+            if (item.ParentBackdropItemId) |id| if (firstTag(item.ParentBackdropImageTags)) |tag| return .{ .id = id, .kind = "Backdrop", .tag = tag };
+        }
+        return primary;
+    }
+
+    fn firstTag(tags: ?[]const []const u8) ?[]const u8 {
+        const list = tags orelse return null;
+        return if (list.len > 0) list[0] else null;
+    }
+
+    /// Path of the best cover that fills the given size. SDL only decodes PNG.
+    pub fn cover(item: Item, arena: std.mem.Allocator, wide: bool, w: u32, h: u32) ?[]const u8 {
+        const i = item.image(wide) orelse return null;
+        return std.fmt.allocPrint(arena, "/Items/{s}/Images/{s}?fillWidth={d}&fillHeight={d}&format=Png&tag={s}", .{ i.id, i.kind, w, h, i.tag }) catch null;
+    }
+
+    /// Folders and videos that exist on disk.
+    fn usable(item: Item) bool {
+        for ([_][]const u8{ "music", "books", "livetv", "photos" }) |kind| {
+            if (item.collection(kind)) return false;
+        }
+        if (item.folder()) return true;
+        if (std.mem.eql(u8, item.LocationType orelse "", "Virtual")) return false;
+        return std.mem.eql(u8, item.MediaType orelse "", "Video");
+    }
+};
+
+pub const Listing = struct {
+    arena: std.heap.ArenaAllocator,
+    items: []const Item,
+
+    pub fn deinit(self: *Listing) void {
+        self.arena.deinit();
+    }
+};
+
+pub const Row = struct {
+    title: []const u8,
+    kind: enum { libraries, wide, posters },
+    items: []const Item,
+    selected: usize = 0,
+};
+
+/// The start page.
+pub const Home = struct {
+    arena: std.heap.ArenaAllocator,
+    rows: []Row,
+
+    pub fn deinit(self: *Home) void {
+        self.arena.deinit();
+    }
+};
+
+/// A subtitle file next to the video, so not part of its stream.
+pub const Subtitle = struct { url: [:0]const u8, title: [:0]const u8 };
+
+/// What is needed to start a video.
+pub const Play = struct {
+    arena: std.heap.ArenaAllocator,
+    id: []const u8,
+    /// Where to resume.
+    ticks: i64,
+    subtitles: []const Subtitle,
+    /// Neighbours of an episode.
+    previous: ?Item = null,
+    next: ?Item = null,
+
+    pub fn deinit(self: *Play) void {
+        self.arena.deinit();
+    }
+};
+
+/// The parts of an item that only matter for playback.
+const Details = struct {
+    Id: []const u8,
+    Type: []const u8 = "",
+    SeriesId: ?[]const u8 = null,
+    UserData: ?struct { PlaybackPositionTicks: ?i64 = null } = null,
+    MediaSources: ?[]const struct {
+        Id: ?[]const u8 = null,
+        MediaStreams: ?[]const struct {
+            Type: []const u8 = "",
+            Index: i64 = 0,
+            Codec: ?[]const u8 = null,
+            DisplayTitle: ?[]const u8 = null,
+            IsExternal: ?bool = null,
+            IsTextSubtitleStream: ?bool = null,
+        } = null,
+    } = null,
+};
+
+const Session = struct { token: []const u8, user_id: []const u8 };
+
+pub const Client = struct {
+    /// Lives as long as the process; holds the session. Threadsafe.
+    arena: std.mem.Allocator,
+    gpa: std.mem.Allocator,
+    http: std.http.Client,
+    config: Config,
+    host: []const u8,
+    mutex: std.Io.Mutex = .init, // for the session
+    session: ?Session = null,
+    /// Set unless a playback report is still on its way.
+    reported: std.Io.Event = .is_set,
+
+    pub fn init(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, config: Config) !Client {
+        var buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
+        const host = std.posix.gethostname(&buf) catch "linux";
+        return .{
+            .arena = arena,
+            .gpa = gpa,
+            .http = .{ .allocator = gpa, .io = io },
+            .config = config,
+            .host = try arena.dupe(u8, host),
+        };
+    }
+
+    pub fn deinit(self: *Client) void {
+        self.http.deinit();
+    }
+
+    /// Children of `parent`.
+    pub fn list(self: *Client, parent: Item) !Listing {
+        return self.withSession(Listing, fetchList, parent);
+    }
+
+    pub fn home(self: *Client) !Home {
+        // Otherwise the server would still return the old progress.
+        try self.reported.wait(self.http.io);
+        return self.withSession(Home, fetchHome, {});
+    }
+
+    /// Asks for the current position, the listed one may be outdated.
+    pub fn play(self: *Client, item: Item) !Play {
+        try self.reported.wait(self.http.io);
+        return self.withSession(Play, fetchPlay, item);
+    }
+
+    /// Returns the bytes of a PNG, owned by the caller.
+    pub fn image(self: *Client, path: []const u8) ![]u8 {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const session = try self.currentSession() orelse return error.Unauthorized;
+        return self.gpa.dupe(u8, try self.send(scratch.allocator(), session, path, null));
+    }
+
+    /// POST without an interesting answer.
+    pub fn post(self: *Client, path: []const u8, body: anytype) !void {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const session = try self.currentSession() orelse return error.Unauthorized;
+        _ = try self.send(a, session, path, try std.json.Stringify.valueAlloc(a, body, .{}));
+    }
+
+    pub fn streamUrl(self: *const Client, buf: []u8, id: []const u8) ![:0]const u8 {
+        return std.fmt.bufPrintZ(buf, "{s}/Videos/{s}/stream?static=true", .{ self.config.server, id });
+    }
+
+    /// Header for mpv. Must not contain commas, mpv splits the option there.
+    pub fn streamHeader(self: *Client, buf: []u8) ![:0]const u8 {
+        const session = try self.currentSession() orelse return error.Unauthorized;
+        return std.fmt.bufPrintZ(buf, "Authorization: MediaBrowser Token=\"{s}\"", .{session.token});
+    }
+
+    fn currentSession(self: *Client) !?Session {
+        try self.mutex.lock(self.http.io);
+        defer self.mutex.unlock(self.http.io);
+        return self.session;
+    }
+
+    /// Logs in when needed, also if the session has expired.
+    fn withSession(self: *Client, T: type, function: anytype, arg: anytype) !T {
+        const session = try self.currentSession() orelse try self.login();
+        return function(self, session, arg) catch |err| {
+            if (err != error.Unauthorized) return err;
+            return function(self, try self.login(), arg);
+        };
+    }
+
+    fn login(self: *Client) !Session {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+
+        const Reply = struct { AccessToken: []const u8, User: struct { Id: []const u8 } };
+        const body = try std.json.Stringify.valueAlloc(a, .{
+            .Username = self.config.username,
+            .Pw = self.config.password,
+        }, .{});
+        const reply = self.request(a, Reply, null, "/Users/AuthenticateByName", body) catch |err|
+            return if (err == error.Unauthorized) error.LoginRejected else err;
+        const session: Session = .{
+            .token = try self.arena.dupe(u8, reply.AccessToken),
+            .user_id = try self.arena.dupe(u8, reply.User.Id),
+        };
+        try self.mutex.lock(self.http.io);
+        defer self.mutex.unlock(self.http.io);
+        self.session = session;
+        return session;
+    }
+
+    const Items = struct { Items: []Item };
+
+    fn usableItems(all: []Item) []Item {
+        var n: usize = 0;
+        for (all) |item| {
+            if (!item.usable()) continue;
+            all[n] = item;
+            n += 1;
+        }
+        return all[0..n];
+    }
+
+    fn fetchPlay(self: *Client, session: Session, item: Item) !Play {
+        var arena = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        const path = try std.fmt.allocPrint(a, "/Items/{s}?userId={s}", .{ item.Id, session.user_id });
+        const details = try self.request(a, Details, session, path, null);
+
+        var subtitles: std.ArrayList(Subtitle) = .empty;
+        // The first source is the one that gets streamed.
+        if (details.MediaSources) |sources| if (sources.len > 0) {
+            const source = sources[0];
+            for (source.MediaStreams orelse &.{}) |stream| {
+                if (!std.mem.eql(u8, stream.Type, "Subtitle")) continue;
+                if (stream.IsExternal != true or stream.IsTextSubtitleStream != true) continue;
+                // The server converts everything else to SRT.
+                const codec = stream.Codec orelse "";
+                const format = for ([_][]const u8{ "ass", "ssa", "vtt" }) |f| {
+                    if (std.mem.eql(u8, codec, f)) break f;
+                } else "srt";
+                try subtitles.append(a, .{
+                    .url = try std.fmt.allocPrintSentinel(a, "{s}/Videos/{s}/{s}/Subtitles/{d}/Stream.{s}", .{
+                        self.config.server, details.Id, source.Id orelse details.Id, stream.Index, format,
+                    }, 0),
+                    .title = try a.dupeZ(u8, stream.DisplayTitle orelse "External"),
+                });
+            }
+        };
+        const ticks = if (details.UserData) |data| data.PlaybackPositionTicks orelse 0 else 0;
+        var result: Play = .{ .arena = undefined, .id = details.Id, .ticks = ticks, .subtitles = subtitles.items };
+        if (std.mem.eql(u8, details.Type, "Episode")) if (details.SeriesId) |series| {
+            self.findNeighbours(a, session, series, &result) catch |err| switch (err) {
+                error.Canceled, error.Unauthorized => return err,
+                else => std.log.warn("neighbouring episodes: {t}", .{err}), // still playable
+            };
+        };
+        result.arena = arena;
+        return result;
+    }
+
+    fn findNeighbours(self: *Client, a: std.mem.Allocator, session: Session, series: []const u8, target: *Play) !void {
+        const path = try std.fmt.allocPrint(a, "/Shows/{s}/Episodes?userId={s}&adjacentTo={s}&isMissing=false", .{ series, session.user_id, target.id });
+        const episodes = usableItems((try self.request(a, Items, session, path, null)).Items);
+        for (episodes, 0..) |episode, i| {
+            if (!std.mem.eql(u8, episode.Id, target.id)) continue;
+            if (i > 0) target.previous = episodes[i - 1];
+            if (i + 1 < episodes.len) target.next = episodes[i + 1];
+        }
+    }
+
+    fn fetchHome(self: *Client, session: Session, _: void) !Home {
+        var arena = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        const user = session.user_id;
+
+        const views = usableItems((try self.request(a, Items, session, try std.fmt.allocPrint(a, "/UserViews?userId={s}", .{user}), null)).Items);
+        var rows: std.ArrayList(Row) = .empty;
+        try rows.append(a, .{ .title = "My Media", .kind = .libraries, .items = views });
+
+        const resumable = try self.request(a, Items, session, try std.fmt.allocPrint(a, "/UserItems/Resume?userId={s}&mediaTypes=Video&limit=20", .{user}), null);
+        try rows.append(a, .{ .title = "Continue Watching", .kind = .wide, .items = usableItems(resumable.Items) });
+
+        const next = try self.request(a, Items, session, try std.fmt.allocPrint(a, "/Shows/NextUp?userId={s}&limit=20&enableResumable=false", .{user}), null);
+        try rows.append(a, .{ .title = "Next Up", .kind = .wide, .items = usableItems(next.Items) });
+
+        for (views) |view| {
+            if (view.collection("boxsets") or view.collection("playlists")) continue;
+            const path = try std.fmt.allocPrint(a, "/Items/Latest?userId={s}&parentId={s}&limit=20", .{ user, view.Id });
+            const latest = try self.request(a, []Item, session, path, null);
+            try rows.append(a, .{
+                .title = try std.fmt.allocPrint(a, "Recently Added in {s}", .{view.Name orelse "?"}),
+                .kind = if (view.collection("homevideos") or view.collection("musicvideos")) .wide else .posters,
+                .items = usableItems(latest),
+            });
+        }
+
+        var n: usize = 0;
+        for (rows.items) |row| {
+            if (row.items.len == 0) continue;
+            rows.items[n] = row;
+            n += 1;
+        }
+        return .{ .arena = arena, .rows = rows.items[0..n] };
+    }
+
+    fn fetchList(self: *Client, session: Session, p: Item) !Listing {
+        var arena = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+
+        const user = session.user_id;
+        const path = blk: {
+            if (p.is("Series")) break :blk try std.fmt.allocPrint(a, "/Shows/{s}/Seasons?userId={s}&isMissing=false", .{ p.Id, user });
+            if (p.is("Season")) if (p.SeriesId) |series|
+                break :blk try std.fmt.allocPrint(a, "/Shows/{s}/Episodes?seasonId={s}&userId={s}&isMissing=false", .{ series, p.Id, user });
+            const filter = if (p.collection("movies"))
+                "&recursive=true&includeItemTypes=Movie&sortBy=SortName"
+            else if (p.collection("tvshows"))
+                "&recursive=true&includeItemTypes=Series&sortBy=SortName"
+            else if (p.is("Playlist") or p.is("BoxSet"))
+                "" // keep the server's order
+            else
+                "&sortBy=SortName";
+            break :blk try std.fmt.allocPrint(a, "/Items?userId={s}&parentId={s}&enableImages=false{s}", .{ user, p.Id, filter });
+        };
+        const reply = try self.request(a, Items, session, path, null);
+        return .{ .arena = arena, .items = usableItems(reply.Items) };
+    }
+
+    /// Like `send`, but parses the answer.
+    fn request(self: *Client, arena: std.mem.Allocator, T: type, session: ?Session, path: []const u8, body: ?[]const u8) !T {
+        const reply = try self.send(arena, session, path, body);
+        return std.json.parseFromSliceLeaky(T, arena, reply, .{ .ignore_unknown_fields = true });
+    }
+
+    /// GET, or POST if there is a body. The result lives in `arena`.
+    fn send(self: *Client, arena: std.mem.Allocator, session: ?Session, path: []const u8, body: ?[]const u8) ![]const u8 {
+        const url = try std.fmt.allocPrint(arena, "{s}{s}", .{ self.config.server, path });
+        // The fixed DeviceId makes every start reuse the same session.
+        var auth = try std.fmt.allocPrint(
+            arena,
+            "MediaBrowser Client=\"clayfin\", Device=\"{s}\", DeviceId=\"clayfin-{s}\", Version=\"0.1\"",
+            .{ self.host, self.host },
+        );
+        if (session) |s| auth = try std.fmt.allocPrint(arena, "{s}, Token=\"{s}\"", .{ auth, s.token });
+
+        var reply: std.Io.Writer.Allocating = .init(arena);
+        const result = try self.http.fetch(.{
+            .location = .{ .url = url },
+            .payload = body,
+            .headers = .{
+                // Not privileged_headers: Zig 0.16 accepts but never sends them.
+                .authorization = .{ .override = auth },
+                .content_type = if (body != null) .{ .override = "application/json" } else .default,
+            },
+            // Following one could hand the token to another host.
+            .redirect_behavior = .unhandled,
+            .response_writer = &reply.writer,
+            // Pooled connections would be stale after watching a film.
+            .keep_alive = false,
+        });
+        if (result.status == .unauthorized) return error.Unauthorized;
+        if (result.status.class() == .redirect) return error.ServerRedirects;
+        if (result.status.class() != .success) {
+            std.log.err("jellyfin: HTTP {d} for {s}", .{ @intFromEnum(result.status), path });
+            return error.HttpStatus;
+        }
+        return reply.written();
+    }
+};

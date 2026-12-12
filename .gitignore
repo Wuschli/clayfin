@@ -1,0 +1,16 @@
+# Zig build output
+.zig-cache/
+zig-out/
+zig-pkg/
+
+# libmpv, built by build-mpv.sh
+/mpv/
+/mpv-next/
+*.log
+
+# Holds the Jellyfin password
+/config.yml
+
+# Local test videos
+*.mp4
+*.mkv
