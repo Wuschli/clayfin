@@ -265,6 +265,9 @@ pub fn main(init: std.process.Init) !void {
     const mpv = c.mpv_create() orelse return error.Mpv;
     defer c.mpv_terminate_destroy(mpv);
     _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
+    // mpv's default scalers and HDR analysis are too slow for 4K on small
+    // integrated GPUs: frames were dropped. This profile leaves them out.
+    if (c.mpv_set_option_string(mpv, "profile", "fast") < 0) std.log.warn("mpv: no profile 'fast'", .{});
     _ = c.mpv_set_option_string(mpv, "hwdec", "vaapi,auto-safe");
     _ = c.mpv_set_option_string(mpv, "terminal", "yes");
     _ = c.mpv_set_option_string(mpv, "input-terminal", "no");
