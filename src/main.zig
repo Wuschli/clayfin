@@ -35,6 +35,9 @@ var file_loaded = false;
 /// `menu_at` (in SDL ticks) is a normal press.
 var held: ?struct { pad: bool, code: u32, menu_at: u64 } = null;
 const hold_ms = 500;
+/// The key that is down, if SDL does not know it. Then SDL does not recognize
+/// its repetitions either.
+var raw_down: u16 = 0;
 var wake_event: u32 = 0;
 
 fn check(ok: bool) !void {
@@ -100,6 +103,17 @@ fn repeats(action: Action) bool {
         .up, .down, .left, .right, .volume_up, .volume_down => true,
         else => false,
     };
+}
+
+/// Identifies a key, also one that only has a code of the system.
+fn keyCode(key: c.SDL_KeyboardEvent) u32 {
+    return if (key.key != c.SDLK_UNKNOWN) key.key else 1 << 31 | @as(u32, key.raw);
+}
+
+fn isRepeat(key: c.SDL_KeyboardEvent) bool {
+    if (key.key != c.SDLK_UNKNOWN) return key.repeat;
+    defer raw_down = key.raw;
+    return raw_down == key.raw;
 }
 
 /// Keys for the search field: those with a character, which arrives as text,
@@ -426,11 +440,17 @@ pub fn main(init: std.process.Init) !void {
                 c.SDL_EVENT_KEY_DOWN => if (idle and browser.typing() and writes(&browser, ev.key)) {
                     held = null;
                     dirty = true;
-                } else if (keymap.find(false, ev.key.key)) |a| {
-                    if (!ev.key.repeat or repeats(a)) action = pressed(&browser, false, ev.key.key, a);
+                } else {
+                    const repeat = isRepeat(ev.key);
+                    if (keymap.findKey(ev.key)) |a| {
+                        if (!repeat or repeats(a)) action = pressed(&browser, false, keyCode(ev.key), a);
+                    } else if (!repeat) keymap.logUnbound(ev.key);
                 },
-                c.SDL_EVENT_KEY_UP => action = released(false, ev.key.key),
-                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => if (keymap.find(true, ev.gbutton.button)) |a| {
+                c.SDL_EVENT_KEY_UP => {
+                    if (ev.key.key == c.SDLK_UNKNOWN) raw_down = 0;
+                    action = released(false, keyCode(ev.key));
+                },
+                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => if (keymap.findButton(ev.gbutton.button)) |a| {
                     action = pressed(&browser, true, ev.gbutton.button, a);
                 },
                 c.SDL_EVENT_GAMEPAD_BUTTON_UP => action = released(true, ev.gbutton.button),

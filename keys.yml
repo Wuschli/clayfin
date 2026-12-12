@@ -1,4 +1,6 @@
 # Key names as in SDL. Actions not listed keep their defaults.
+# Keys SDL does not know: KEY_... as shown by evtest (Linux), or `raw 582` with
+# the number of the system. The log shows both for every key without an action.
 keyboard:
   up: [Up]
   down: [Down]

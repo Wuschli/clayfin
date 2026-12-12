@@ -1,9 +1,16 @@
 //! Key bindings with a small YAML subset: two sections, `action: [Key, Key]`.
+//! Keys have SDL names. Those SDL does not know are bound by the code of the
+//! system: `KEY_SEARCH` as in Linux, or `raw 217` everywhere.
 const std = @import("std");
 const c = @import("c");
 
 pub const Action = enum { up, down, left, right, select, back, menu, search, fullscreen, play_pause, previous, next, volume_up, volume_down, mute, stats, quit };
-const Binding = struct { pad: bool, code: u32, action: Action };
+const Key = struct {
+    /// `raw` is the code of the system, the others belong to SDL.
+    kind: enum { key, raw, button },
+    code: u32,
+};
+const Binding = struct { key: Key, action: Action };
 
 const defaults =
     \\keyboard:
@@ -39,32 +46,87 @@ const defaults =
 var bindings: [128]Binding = undefined;
 var count: usize = 0;
 
-pub fn find(pad: bool, code: u32) ?Action {
+fn find(key: Key) ?Action {
     for (bindings[0..count]) |b| {
-        if (b.pad == pad and b.code == code) return b.action;
+        if (std.meta.eql(b.key, key)) return b.action;
     }
     return null;
 }
 
-fn remove(pad: bool, action: ?Action, code: ?u32) void {
+pub fn findButton(button: u8) ?Action {
+    return find(.{ .kind = .button, .code = button });
+}
+
+/// The code of the system comes first, because it is more specific.
+pub fn findKey(event: c.SDL_KeyboardEvent) ?Action {
+    return find(.{ .kind = .raw, .code = event.raw }) orelse find(.{ .kind = .key, .code = event.key });
+}
+
+/// Tells the user how to bind a key that does nothing yet.
+pub fn logUnbound(event: c.SDL_KeyboardEvent) void {
+    const name = std.mem.span(c.SDL_GetKeyName(event.key));
+    if (name.len > 0) return std.log.info("no action for key '{s}'", .{name});
+    for (linux_keys) |key| {
+        if (key.code + linuxOffset() == event.raw) return std.log.info("no action for key '{s}' (raw {d})", .{ key.name, event.raw });
+    }
+    std.log.info("no action for key 'raw {d}'", .{event.raw});
+}
+
+const LinuxKey = struct { name: []const u8, code: u32 };
+/// Empty on other systems.
+const linux_keys = blk: {
+    @setEvalBranchQuota(10_000_000);
+    var keys: []const LinuxKey = &.{};
+    for (@typeInfo(c).@"struct".decls) |decl| {
+        if (!std.mem.startsWith(u8, decl.name, "KEY_")) continue;
+        if (std.mem.eql(u8, decl.name, "KEY_MAX") or std.mem.eql(u8, decl.name, "KEY_CNT")) continue;
+        keys = keys ++ .{LinuxKey{ .name = decl.name, .code = @field(c, decl.name) }};
+    }
+    break :blk keys;
+};
+
+/// X11 counts differently.
+fn linuxOffset() u32 {
+    const driver = c.SDL_GetCurrentVideoDriver() orelse return 0;
+    return if (std.mem.eql(u8, std.mem.span(driver), "x11")) 8 else 0;
+}
+
+/// All bindings of an action in this section.
+fn removeAction(pad: bool, action: Action) void {
     var n: usize = 0;
     for (bindings[0..count]) |b| {
-        if (b.pad == pad and (b.action == action or b.code == code)) continue;
+        if ((b.key.kind == .button) == pad and b.action == action) continue;
         bindings[n] = b;
         n += 1;
     }
     count = n;
 }
 
-fn codeFor(pad: bool, name: []const u8) ?u32 {
+fn removeKey(key: Key) void {
+    for (bindings[0..count], 0..) |b, i| {
+        if (!std.meta.eql(b.key, key)) continue;
+        count -= 1;
+        bindings[i] = bindings[count];
+        return;
+    }
+}
+
+fn keyFor(pad: bool, name: []const u8) ?Key {
     var buf: [64]u8 = undefined;
     const z = std.fmt.bufPrintZ(&buf, "{s}", .{name}) catch return null;
     if (pad) {
         const button = c.SDL_GetGamepadButtonFromString(z.ptr);
-        return if (button < 0) null else @intCast(button);
+        return if (button < 0) null else .{ .kind = .button, .code = @intCast(button) };
+    }
+    if (std.mem.startsWith(u8, name, "raw ")) {
+        const raw = std.fmt.parseInt(u16, std.mem.trim(u8, name[4..], " "), 0) catch return null;
+        return if (raw == 0) null else .{ .kind = .raw, .code = raw };
+    }
+    for (linux_keys) |key| {
+        if (std.mem.eql(u8, key.name, name)) return .{ .kind = .raw, .code = key.code + linuxOffset() };
     }
     const key = c.SDL_GetKeyFromName(z.ptr);
-    return if (key == 0) null else key;
+    return if (key == 0) null else .{ .kind = .key, .code = key };
 }
 
 /// Later calls override earlier bindings per action.
@@ -90,18 +152,18 @@ pub fn parse(text: []const u8) void {
                 std.log.warn("keys line {d}: unknown action", .{number});
                 continue;
             };
-            remove(pad, action, null);
+            removeAction(pad, action);
             var names = std.mem.splitScalar(u8, std.mem.trim(u8, line[colon + 1 ..], " []"), ',');
             while (names.next()) |item| {
                 const name = std.mem.trim(u8, item, " \"'");
                 if (name.len == 0) continue;
-                const code = codeFor(pad, name) orelse {
+                const key = keyFor(pad, name) orelse {
                     std.log.warn("keys line {d}: unknown key '{s}'", .{ number, name });
                     continue;
                 };
-                remove(pad, null, code);
+                removeKey(key);
                 if (count == bindings.len) return;
-                bindings[count] = .{ .pad = pad, .code = code, .action = action };
+                bindings[count] = .{ .key = key, .action = action };
                 count += 1;
             }
         }
