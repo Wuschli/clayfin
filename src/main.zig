@@ -258,6 +258,7 @@ pub fn main(init: std.process.Init) !void {
 
     const window = c.SDL_CreateWindow("tv", 1280, 720, flags) orelse return error.Window;
     defer c.SDL_DestroyWindow(window);
+    _ = c.SDL_HideCursor(); // there is nothing to click on
     const gl = c.SDL_GL_CreateContext(window) orelse return error.GlContext;
     defer _ = c.SDL_GL_DestroyContext(gl);
     _ = c.SDL_GL_SetSwapInterval(1);
@@ -453,7 +454,7 @@ pub fn main(init: std.process.Init) !void {
                                 command(mpv, &.{"stop"});
                             },
                         },
-                        .back => overlay = was_hidden,
+                        .back => command(mpv, &.{"stop"}),
                         .fullscreen, .stats, .quit => unreachable,
                     }
                 }

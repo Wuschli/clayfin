@@ -35,7 +35,8 @@ Started videos resume where you left off. The position is sent to Jellyfin every
 
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
-The controls hide after 4 s without a key press, or at once with Esc/Backspace.
+Esc/Backspace stops the video, or closes the subtitle menu if it is open.
+The controls hide after 4 s without a key press.
 Episodes have buttons for the previous and next episode.
 I (or `--stats`) shows frame rate statistics and logs them every second.
 The CC button opens the subtitle menu. Every video starts without subtitles.
