@@ -308,6 +308,8 @@ pub fn main(init: std.process.Init) !void {
         c.MPV_ERROR_INVALID_PARAMETER => if (mpv_conf_given) std.log.warn("cannot read {s}", .{mpv_conf}),
         else => std.log.warn("{s} has errors", .{mpv_conf}),
     }
+    try volume.restore(init.io, init.arena.allocator(), init.environ_map, mpv);
+    defer volume.save(init.io);
     // Set last: anything else would open its own window.
     _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
 
@@ -495,7 +497,10 @@ pub fn main(init: std.process.Init) !void {
             subtitles.close();
             dirty = true;
         }
-        if (volume.expired() and (idle or paused)) dirty = true;
+        if (volume.expired()) {
+            volume.save(init.io);
+            if (idle or paused) dirty = true;
+        }
         if (!dirty or !running) continue;
         dirty = false;
 

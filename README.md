@@ -38,7 +38,8 @@ Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the butto
 Esc/Backspace stops the video, or closes the subtitle menu if it is open.
 The controls hide after 4 s without a key press.
 Episodes have buttons for the previous and next episode; the media keys of a keyboard work as well.
-The volume keys change the volume of Clayfin (not of the TV), which starts at 100 % unless `mpv.conf` sets `volume`.
+The volume keys change the volume of Clayfin (not of the TV).
+It is remembered in `~/.local/state/clayfin/volume` and wins over a `volume` in `mpv.conf`.
 I (or `--stats`) shows frame rate statistics and logs them every second.
 The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.

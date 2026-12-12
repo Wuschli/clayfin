@@ -1,4 +1,5 @@
-//! Volume control with a small indicator in the top right corner.
+//! Volume control with a small indicator in the top right corner. The volume is
+//! remembered in ~/.local/state/clayfin/volume.
 const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
@@ -8,11 +9,67 @@ const visible_ms = 1500;
 
 pub var level: f64 = 100; // percent, as reported by mpv
 pub var muted = false;
+var changed = false; // by the user, not saved yet
 /// When the indicator disappears, in SDL ticks. 0: not visible.
 pub var hide_at: u64 = 0;
 
 var triangle_left: f32 = -1; // direction for the renderer's triangle
 var label: [8]u8 = undefined;
+var path: ?[]const u8 = null; // where the volume is remembered
+var saved: ?f64 = null;
+
+/// Continues with the volume of the last run. Call after mpv's config file is
+/// loaded, so this wins over a `volume` in there.
+pub fn restore(io: std.Io, arena: std.mem.Allocator, env: *const std.process.Environ.Map, mpv: *c.mpv_handle) !void {
+    path = if (env.get("XDG_STATE_HOME")) |dir|
+        try std.fs.path.join(arena, &.{ dir, "clayfin/volume" })
+    else if (env.get("HOME")) |dir|
+        try std.fs.path.join(arena, &.{ dir, ".local/state/clayfin/volume" })
+    else {
+        std.log.warn("no home directory, the volume will not be remembered", .{});
+        return;
+    };
+    var buf: [32]u8 = undefined;
+    const content = std.Io.Dir.cwd().readFile(io, path.?, &buf) catch |err| {
+        if (err != error.FileNotFound) std.log.warn("{s}: {t}", .{ path.?, err });
+        return;
+    };
+    const value = parse(content) orelse {
+        std.log.warn("{s}: not a volume", .{path.?});
+        return;
+    };
+    saved = value;
+    var volume = value;
+    _ = c.mpv_set_property(mpv, "volume", c.MPV_FORMAT_DOUBLE, &volume);
+}
+
+fn parse(content: []const u8) ?f64 {
+    const value = std.fmt.parseFloat(f64, std.mem.trim(u8, content, " \t\r\n")) catch return null;
+    return if (value >= 0 and value <= 100) value else null;
+}
+
+/// Writes the volume if it was changed with the keys. Muting is not remembered.
+pub fn save(io: std.Io) void {
+    const file = path orelse return;
+    if (!changed or saved == level) return;
+    changed = false;
+    write(io, file) catch |err| {
+        std.log.warn("{s}: {t}", .{ file, err });
+        return;
+    };
+    saved = level;
+}
+
+fn write(io: std.Io, file: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(io, std.fs.path.dirname(file).?);
+    var buf: [32]u8 = undefined;
+    // Replaced in one step, so the file is never half written.
+    var temp: [std.fs.max_path_bytes]u8 = undefined;
+    const new = try std.fmt.bufPrint(&temp, "{s}.new", .{file});
+    try cwd.writeFile(io, .{ .sub_path = new, .data = try std.fmt.bufPrint(&buf, "{d:.0}\n", .{level}) });
+    try cwd.rename(new, cwd, file, io);
+}
 
 /// Takes care of the volume keys. Returns false for all others.
 pub fn handle(mpv: *c.mpv_handle, action: Action) bool {
@@ -20,6 +77,7 @@ pub fn handle(mpv: *c.mpv_handle, action: Action) bool {
         .volume_up, .volume_down => {
             run(mpv, &.{ "set", "mute", "no", null });
             run(mpv, &.{ "add", "volume", if (action == .volume_up) "5" else "-5", null });
+            changed = true;
         },
         .mute => run(mpv, &.{ "cycle", "mute", null }),
         else => return false,
@@ -75,4 +133,12 @@ pub fn layout(width: f32, s: f32) void {
     ui.text(if (muted) "Off" else std.fmt.bufPrint(&label, "{d:.0}", .{level}) catch "", 14 * s, color);
     ui.close();
     ui.close();
+}
+
+test parse {
+    try std.testing.expectEqual(65, parse("65\n"));
+    try std.testing.expectEqual(null, parse(""));
+    try std.testing.expectEqual(null, parse("loud"));
+    try std.testing.expectEqual(null, parse("130"));
+    try std.testing.expectEqual(null, parse("nan"));
 }
