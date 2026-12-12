@@ -7,7 +7,9 @@ keyboard:
   select: [Return, Select]
   back: [Escape, Backspace, AC Back]
   fullscreen: [F]
-  play_pause: [Space]
+  play_pause: [Space, MediaPlayPause]
+  previous: [MediaTrackPrevious]  # episode
+  next: [MediaTrackNext]
   stats: [I]
   quit: [Q, Power]
 gamepad:

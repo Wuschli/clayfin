@@ -37,7 +37,7 @@ Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter ope
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
 Esc/Backspace stops the video, or closes the subtitle menu if it is open.
 The controls hide after 4 s without a key press.
-Episodes have buttons for the previous and next episode.
+Episodes have buttons for the previous and next episode; the media keys of a keyboard work as well.
 I (or `--stats`) shows frame rate statistics and logs them every second.
 The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.

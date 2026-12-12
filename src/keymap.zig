@@ -2,7 +2,7 @@
 const std = @import("std");
 const c = @import("c");
 
-pub const Action = enum { up, down, left, right, select, back, fullscreen, play_pause, stats, quit };
+pub const Action = enum { up, down, left, right, select, back, fullscreen, play_pause, previous, next, stats, quit };
 const Binding = struct { pad: bool, code: u32, action: Action };
 
 const defaults =
@@ -14,7 +14,9 @@ const defaults =
     \\  select: [Return, Select]
     \\  back: [Escape, Backspace, AC Back]
     \\  fullscreen: [F]
-    \\  play_pause: [Space]
+    \\  play_pause: [Space, MediaPlayPause]
+    \\  previous: [MediaTrackPrevious]
+    \\  next: [MediaTrackNext]
     \\  stats: [I]
     \\  quit: [Q]
     \\gamepad:

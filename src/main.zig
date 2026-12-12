@@ -83,6 +83,13 @@ fn moveFocus(step: i32) void {
     }
 }
 
+/// Ends the video and continues with a neighbouring episode, if there is one.
+fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
+    const video = playing orelse return;
+    queued = (if (to == .next) video.next else video.previous) orelse return;
+    command(mpv, &.{"stop"});
+}
+
 fn drawButton(button: Button, s: f32) void {
     const focused = row == .buttons and selected == button;
     var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else ui.dim, 26 * s);
@@ -430,7 +437,11 @@ pub fn main(init: std.process.Init) !void {
                         row = if (a == .down) .buttons else .bar;
                         selected = .play;
                     }
-                    if (subtitles.isOpen() and a != .play_pause) {
+                    const in_menu = switch (a) {
+                        .play_pause, .previous, .next => false, // always work
+                        else => subtitles.isOpen(),
+                    };
+                    if (in_menu) {
                         switch (subtitles.handle(a)) {
                             .none => {},
                             .off => command(mpv, &.{ "set", "sid", "no" }),
@@ -449,12 +460,12 @@ pub fn main(init: std.process.Init) !void {
                             .play => command(mpv, &.{ "cycle", "pause" }),
                             .stop => command(mpv, &.{"stop"}),
                             .subtitles => subtitles.open(),
-                            .previous, .next => {
-                                queued = if (selected == .next) playing.?.next else playing.?.previous;
-                                command(mpv, &.{"stop"});
-                            },
+                            .previous => skip(mpv, .previous),
+                            .next => skip(mpv, .next),
                         },
                         .back => command(mpv, &.{"stop"}),
+                        .previous => skip(mpv, .previous),
+                        .next => skip(mpv, .next),
                         .fullscreen, .stats, .quit => unreachable,
                     }
                 }
