@@ -3,8 +3,7 @@
 zig-out/
 zig-pkg/
 
-# libmpv, built by build-mpv.sh
-/mpv/
+# libmpv, built by build-mpv.sh from the mpv submodule
 /mpv-next/
 *.log
 

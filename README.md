@@ -6,6 +6,19 @@ Put your login into `config.yml` (plain text, so `chmod 600`):
     username: name
     password: "secret"
 
+Build libmpv once, and again whenever mpv changes:
+
+    ./build-mpv.sh
+
+mpv is a submodule, currently at PR #18607 (gpu-next in the render API). To update it:
+
+    git -C mpv fetch origin pull/18607/head    # or: master, once the PR is merged
+    git -C mpv checkout FETCH_HEAD
+    ./build-mpv.sh                             # then test
+    git add mpv && git commit -m "Update mpv"
+
+On other machines: `git pull && git submodule update --init`, then `./build-mpv.sh`.
+
 Run:
 
     ./run.sh            # window
