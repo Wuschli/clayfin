@@ -10,7 +10,9 @@ cp -P mpv-next/lib/*.so* /opt/clayfin/lib/
 chown -R root:root /opt/clayfin
 
 install -d /etc/clayfin
-[ -e /etc/clayfin/keys.yml ] || install -m 644 keys.yml /etc/clayfin/
+for f in keys.yml mpv.conf; do
+    [ -e "/etc/clayfin/$f" ] || install -m 644 "$f" /etc/clayfin/
+done
 if [ ! -e /etc/clayfin/config.yml ]; then
     if [ -e config.yml ]; then
         install -m 640 -o root -g tv config.yml /etc/clayfin/

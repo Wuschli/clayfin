@@ -28,7 +28,20 @@ var held: [6]u32 = @splat(0); // frames shown for 0, 1, 2 ... 5+ refreshes
 var total: u64 = 0;
 var irregular: u64 = 0;
 
-const line_count = 6;
+// GPU time per video frame. Results arrive a few frames later, so several
+// queries are in flight.
+const Timer = struct { start: c.GLuint = 0, end: c.GLuint = 0, pending: bool = false };
+const timestamp = 0x8E28; // GL_TIMESTAMP_EXT
+var query_counter: ?*const fn (c.GLuint, c.GLenum) callconv(.c) void = null;
+var query_result: ?*const fn (c.GLuint, c.GLenum, *u64) callconv(.c) void = null;
+var timers: [6]Timer = @splat(.{});
+var timer: ?*Timer = null; // started, not ended yet
+var gpu_ready = false;
+var gpu_sum: u64 = 0;
+var gpu_max: u64 = 0;
+var gpu_count: u64 = 0;
+
+const line_count = 7;
 var lines: [line_count][128]u8 = undefined;
 var line_lens: [line_count]usize = @splat(0);
 
@@ -94,6 +107,57 @@ pub fn swapped(mpv: *c.mpv_handle, window: *c.SDL_Window, new_frame: bool) void 
     redraws = 0;
     longest = 0;
     held = @splat(0);
+    gpu_sum = 0;
+    gpu_max = 0;
+    gpu_count = 0;
+}
+
+fn gpuInit() void {
+    gpu_ready = true;
+    if (!c.SDL_GL_ExtensionSupported("GL_EXT_disjoint_timer_query")) return;
+    query_counter = @ptrCast(c.SDL_GL_GetProcAddress("glQueryCounterEXT"));
+    query_result = @ptrCast(c.SDL_GL_GetProcAddress("glGetQueryObjectui64vEXT"));
+    for (&timers) |*t| {
+        c.glGenQueries(1, &t.start);
+        c.glGenQueries(1, &t.end);
+    }
+}
+
+/// Call right before mpv renders. Timestamps, because mpv may use the other
+/// kind of timer query itself, and those must not be nested.
+pub fn gpuBegin() void {
+    if (!visible) return;
+    if (!gpu_ready) gpuInit();
+    const counter = query_counter orelse return;
+    const result = query_result orelse return;
+    for (&timers) |*t| {
+        if (t.pending) {
+            var done: c.GLuint = 0;
+            c.glGetQueryObjectuiv(t.end, c.GL_QUERY_RESULT_AVAILABLE, &done);
+            if (done == 0) continue;
+            t.pending = false;
+            var start: u64 = 0;
+            var end: u64 = 0;
+            result(t.start, c.GL_QUERY_RESULT, &start);
+            result(t.end, c.GL_QUERY_RESULT, &end);
+            const ns = end -| start;
+            gpu_sum += ns;
+            gpu_count += 1;
+            gpu_max = @max(gpu_max, ns);
+        }
+        if (timer == null) timer = t;
+    }
+    if (timer) |t| counter(t.start, timestamp);
+}
+
+/// Call right after mpv has rendered. Redraws are not counted.
+pub fn gpuEnd(new_frame: bool) void {
+    const t = timer orelse return;
+    timer = null;
+    if (!new_frame) return;
+    query_counter.?(t.end, timestamp);
+    c.glFlush();
+    t.pending = true;
 }
 
 fn measure(ns: u64) void {
@@ -132,7 +196,12 @@ fn summarize(elapsed: u64) void {
     print(3, "Irregular {d} of {d} frames, longest {d:.1} ms", .{ irregular, total, longest_ms });
     print(4, "Dropped {s}, by decoder {s}, delayed {s}", .{ get(.dropped), get(.decoder_dropped), get(.delayed) });
     print(5, "Decoder {s}, A/V offset {s} s", .{ get(.decoder), get(.avsync) });
-    std.log.info("stats: {s} | {s} | {s} | {s} | {s} | {s}", .{ text(0), text(1), text(2), text(3), text(4), text(5) });
+    if (gpu_count > 0) {
+        const ms = std.time.ns_per_ms;
+        const mean = @as(f64, @floatFromInt(gpu_sum)) / @as(f64, @floatFromInt(gpu_count)) / ms;
+        print(6, "GPU {d:.1} ms per frame, at most {d:.1} ms", .{ mean, @as(f64, @floatFromInt(gpu_max)) / ms });
+    } else print(6, "GPU time unknown", .{});
+    std.log.info("stats: {s} | {s} | {s} | {s} | {s} | {s} | {s}", .{ text(0), text(1), text(2), text(3), text(4), text(5), text(6) });
 }
 
 fn text(index: usize) []const u8 {

@@ -20,7 +20,7 @@ TTYVTDisallocate=yes
 Environment=LD_LIBRARY_PATH=/opt/clayfin/lib
 ExecStartPre=-+/usr/local/bin/tv-hdmi-power.sh on
 ExecStartPre=+/usr/bin/chvt 7
-ExecStart=/opt/clayfin/bin/tv --drm --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml
+ExecStart=/opt/clayfin/bin/tv --drm --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml --mpv-config /etc/clayfin/mpv.conf
 ExecStopPost=-+/usr/local/bin/tv-hdmi-power.sh off
 
 # SIGTERM quits cleanly and still reports the position to Jellyfin.

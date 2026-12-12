@@ -210,6 +210,8 @@ pub fn main(init: std.process.Init) !void {
     var drm = false;
     var config_path: []const u8 = "config.yml";
     var keys_path: []const u8 = "keys.yml";
+    var mpv_conf: [:0]const u8 = "mpv.conf";
+    var mpv_conf_given = false;
     var args = init.minimal.args.iterate();
     _ = args.skip();
     while (args.next()) |arg| {
@@ -217,6 +219,9 @@ pub fn main(init: std.process.Init) !void {
             drm = true;
         } else if (std.mem.eql(u8, arg, "--keys")) {
             keys_path = args.next() orelse return error.MissingKeysPath;
+        } else if (std.mem.eql(u8, arg, "--mpv-config")) {
+            mpv_conf = args.next() orelse return error.MissingMpvConfigPath;
+            mpv_conf_given = true;
         } else if (std.mem.eql(u8, arg, "--stats")) {
             stats.visible = true;
         } else if (std.mem.eql(u8, arg, "--config")) {
@@ -229,7 +234,14 @@ pub fn main(init: std.process.Init) !void {
     const login = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
 
     // DRM vs. window is only a choice of SDL video driver.
-    if (drm) try check(c.SDL_SetHint(c.SDL_HINT_VIDEO_DRIVER, "kmsdrm"));
+    if (drm) {
+        try check(c.SDL_SetHint(c.SDL_HINT_VIDEO_DRIVER, "kmsdrm"));
+        // SDL's atomic mode lets the GPU start a frame only after the previous
+        // one is on the screen. A frame of 35 ms then takes three whole
+        // refreshes at 60 Hz, which is only 20 fps. The older way really has
+        // three buffers, so the GPU can work ahead.
+        _ = c.SDL_SetHint(c.SDL_HINT_KMSDRM_ATOMIC, "0");
+    }
     try check(c.SDL_Init(c.SDL_INIT_VIDEO | c.SDL_INIT_GAMEPAD));
     defer c.SDL_Quit();
 
@@ -264,16 +276,23 @@ pub fn main(init: std.process.Init) !void {
 
     const mpv = c.mpv_create() orelse return error.Mpv;
     defer c.mpv_terminate_destroy(mpv);
-    _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
+    _ = c.mpv_set_option_string(mpv, "terminal", "yes");
+    _ = c.mpv_set_option_string(mpv, "msg-level", "all=warn,vd=info");
     // mpv's default scalers and HDR analysis are too slow for 4K on small
     // integrated GPUs: frames were dropped. This profile leaves them out.
     if (c.mpv_set_option_string(mpv, "profile", "fast") < 0) std.log.warn("mpv: no profile 'fast'", .{});
     _ = c.mpv_set_option_string(mpv, "hwdec", "vaapi,auto-safe");
-    _ = c.mpv_set_option_string(mpv, "terminal", "yes");
     _ = c.mpv_set_option_string(mpv, "input-terminal", "no");
     _ = c.mpv_set_option_string(mpv, "keep-open", "no");
-    _ = c.mpv_set_option_string(mpv, "msg-level", "all=warn,vd=info");
     if (c.mpv_initialize(mpv) < 0) return error.MpvInit;
+    // Only after the start, because mpv does not print mistakes in the file before.
+    switch (c.mpv_load_config_file(mpv, mpv_conf)) {
+        0 => std.log.info("using {s}", .{mpv_conf}),
+        c.MPV_ERROR_INVALID_PARAMETER => if (mpv_conf_given) std.log.warn("cannot read {s}", .{mpv_conf}),
+        else => std.log.warn("{s} has errors", .{mpv_conf}),
+    }
+    // Set last: anything else would open its own window.
+    _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
 
     var gl_init: c.mpv_opengl_init_params = .{ .get_proc_address = getProcAddress };
     // Render node for VAAPI interop on DRM. Adjust the path if needed.
@@ -455,9 +474,11 @@ pub fn main(init: std.process.Init) !void {
 
         var fbo: c.mpv_opengl_fbo = .{ .fbo = 0, .w = w, .h = h };
         var flip: c_int = 1;
+        var block: c_int = 0;
         var frame = [_]c.mpv_render_param{
             .{ .type = c.MPV_RENDER_PARAM_OPENGL_FBO, .data = &fbo },
             .{ .type = c.MPV_RENDER_PARAM_FLIP_Y, .data = &flip },
+            .{ .type = c.MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, .data = &block },
             .{ .type = c.MPV_RENDER_PARAM_INVALID, .data = null },
         };
         if (idle) {
@@ -467,7 +488,17 @@ pub fn main(init: std.process.Init) !void {
             c.glClearColor(0, 0, 0, 1);
             c.glClear(c.GL_COLOR_BUFFER_BIT);
         } else {
+            var info: c.mpv_render_frame_info = .{};
+            _ = c.mpv_render_context_get_info(mpv_gl, .{ .type = c.MPV_RENDER_PARAM_NEXT_FRAME_INFO, .data = &info });
+            stats.gpuBegin();
             _ = c.mpv_render_context_render(mpv_gl, &frame);
+            stats.gpuEnd(new_frame);
+            // The GPU is already working. mpv would wait for the right moment
+            // as well, but then the measured GPU time would include the wait.
+            if (info.target_time > 0) {
+                const early = info.target_time - c.mpv_get_time_ns(mpv);
+                if (early > 0) c.SDL_DelayPrecise(@intCast(@min(early, 100 * std.time.ns_per_ms)));
+            }
         }
         renderer.draw(layout(&browser, @floatFromInt(w), @floatFromInt(h)), w, h);
         try check(c.SDL_GL_SwapWindow(window));

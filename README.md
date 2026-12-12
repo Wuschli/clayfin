@@ -24,7 +24,11 @@ Run:
     ./run.sh            # window
     ./run.sh --drm      # DRM/KMS (from a TTY without a desktop)
 
-Options: `--config FILE` (default `config.yml`), `--keys FILE`, `--stats`.
+Options: `--config FILE` (default `config.yml`), `--keys FILE`,
+`--mpv-config FILE` (default `mpv.conf`), `--stats`.
+
+`mpv.conf` takes any mpv option and is read at startup. Only this file is used, not `~/.config/mpv`.
+Clayfin starts from `profile=fast`; `vo` is fixed.
 
 Start page: My Media, Continue Watching, Next Up and Recently Added per library. Arrows select, Enter opens.
 Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop and at the end.
