@@ -10,6 +10,9 @@ keyboard:
   play_pause: [Space, MediaPlayPause]
   previous: [MediaTrackPrevious]  # episode
   next: [MediaTrackNext]
+  volume_up: [VolumeUp]
+  volume_down: [VolumeDown]
+  mute: [Mute]
   stats: [I]
   quit: [Q, Power]
 gamepad:

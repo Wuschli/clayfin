@@ -2,7 +2,7 @@
 const std = @import("std");
 const c = @import("c");
 
-pub const Action = enum { up, down, left, right, select, back, fullscreen, play_pause, previous, next, stats, quit };
+pub const Action = enum { up, down, left, right, select, back, fullscreen, play_pause, previous, next, volume_up, volume_down, mute, stats, quit };
 const Binding = struct { pad: bool, code: u32, action: Action };
 
 const defaults =
@@ -17,6 +17,9 @@ const defaults =
     \\  play_pause: [Space, MediaPlayPause]
     \\  previous: [MediaTrackPrevious]
     \\  next: [MediaTrackNext]
+    \\  volume_up: [VolumeUp]
+    \\  volume_down: [VolumeDown]
+    \\  mute: [Mute]
     \\  stats: [I]
     \\  quit: [Q]
     \\gamepad:

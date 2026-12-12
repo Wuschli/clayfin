@@ -11,6 +11,7 @@ const Images = @import("images.zig").Images;
 const Reporter = @import("reporter.zig").Reporter;
 const subtitles = @import("subtitles.zig");
 const stats = @import("stats.zig");
+const volume = @import("volume.zig");
 const Action = keymap.Action;
 
 const Row = enum { bar, buttons };
@@ -156,6 +157,7 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         ui.close();
     }
     if (!idle) stats.layout(h / 720);
+    volume.layout(w, h / 720);
     return c.Clay_EndLayout();
 }
 
@@ -203,6 +205,12 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                         stats.interrupt();
                     },
                     4 => subtitles.update(@ptrCast(@alignCast(data))),
+                    5, 6 => {
+                        if (e.reply_userdata == 5) {
+                            volume.level = @as(*f64, @ptrCast(@alignCast(data))).*;
+                        } else volume.muted = @as(*c_int, @ptrCast(@alignCast(data))).* != 0;
+                        if (!paused and !idle) continue; // as for 1
+                    },
                     else => {},
                 }
             },
@@ -292,6 +300,7 @@ pub fn main(init: std.process.Init) !void {
     _ = c.mpv_set_option_string(mpv, "hwdec", "vaapi,auto-safe");
     _ = c.mpv_set_option_string(mpv, "input-terminal", "no");
     _ = c.mpv_set_option_string(mpv, "keep-open", "no");
+    _ = c.mpv_set_option_string(mpv, "volume-max", "100"); // louder would distort
     if (c.mpv_initialize(mpv) < 0) return error.MpvInit;
     // Only after the start, because mpv does not print mistakes in the file before.
     switch (c.mpv_load_config_file(mpv, mpv_conf)) {
@@ -337,6 +346,8 @@ pub fn main(init: std.process.Init) !void {
     _ = c.mpv_observe_property(mpv, 2, "duration", c.MPV_FORMAT_DOUBLE);
     _ = c.mpv_observe_property(mpv, 3, "pause", c.MPV_FORMAT_FLAG);
     _ = c.mpv_observe_property(mpv, 4, "track-list", c.MPV_FORMAT_NODE);
+    _ = c.mpv_observe_property(mpv, 5, "volume", c.MPV_FORMAT_DOUBLE);
+    _ = c.mpv_observe_property(mpv, 6, "mute", c.MPV_FORMAT_FLAG);
 
     var client = try jellyfin.Client.init(init.io, gpa, init.arena.allocator(), login);
     defer client.deinit();
@@ -356,10 +367,13 @@ pub fn main(init: std.process.Init) !void {
     while (running) {
         var ev: c.SDL_Event = undefined;
         // Sleeps while there is nothing to do.
+        var deadline: u64 = std.math.maxInt(u64);
+        if (overlay and !idle) deadline = hide_at;
+        if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
-        else if (overlay and !idle)
-            c.SDL_WaitEventTimeout(&ev, @intCast(hide_at -| c.SDL_GetTicks()))
+        else if (deadline != std.math.maxInt(u64))
+            c.SDL_WaitEventTimeout(&ev, @intCast(deadline -| c.SDL_GetTicks()))
         else
             c.SDL_WaitEvent(&ev);
         while (has) : (has = c.SDL_PollEvent(&ev)) {
@@ -378,7 +392,7 @@ pub fn main(init: std.process.Init) !void {
                     new_frame = true;
                 }
                 const was_idle = idle;
-                if (pollMpv(mpv, &browser) and (overlay or idle)) dirty = true;
+                if (pollMpv(mpv, &browser) and (overlay or idle or volume.hide_at != 0)) dirty = true;
                 if (!was_idle) reporter.update(position, paused);
                 if (!was_idle and idle) {
                     reporter.stop();
@@ -418,7 +432,11 @@ pub fn main(init: std.process.Init) !void {
                 }
             }
             if (action) |a| {
-                if (a == .quit) {
+                if (volume.handle(mpv, a)) {
+                    // While a video runs, its next frame shows the change.
+                    // An extra redraw would take time from that frame.
+                    if (!idle and !paused) continue;
+                } else if (a == .quit) {
                     running = false;
                 } else if (a == .stats) {
                     stats.visible = !stats.visible;
@@ -466,7 +484,7 @@ pub fn main(init: std.process.Init) !void {
                         .back => command(mpv, &.{"stop"}),
                         .previous => skip(mpv, .previous),
                         .next => skip(mpv, .next),
-                        .fullscreen, .stats, .quit => unreachable,
+                        .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
                     }
                 }
                 dirty = true;
@@ -477,6 +495,7 @@ pub fn main(init: std.process.Init) !void {
             subtitles.close();
             dirty = true;
         }
+        if (volume.expired() and (idle or paused)) dirty = true;
         if (!dirty or !running) continue;
         dirty = false;
 
