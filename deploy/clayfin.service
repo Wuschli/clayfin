@@ -22,8 +22,9 @@ ExecStartPre=-+/usr/local/bin/tv-hdmi-power.sh on
 ExecStartPre=+/usr/bin/chvt 7
 ExecStart=/opt/clayfin/bin/tv --drm --tv --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml --mpv-config /etc/clayfin/mpv.conf
 # Two seconds later: systemd resets the console after this, which would turn the
-# picture on again. A second stop within that time does not need its own.
-ExecStopPost=-+/usr/bin/systemd-run --quiet --collect --on-active=2 --unit=clayfin-screen-off /opt/clayfin/bin/screen-off.sh
+# picture on again. Timers may be late by a minute unless told otherwise. A
+# second stop within that time does not need its own.
+ExecStopPost=-+/usr/bin/systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms --unit=clayfin-screen-off /opt/clayfin/bin/screen-off.sh
 
 # SIGTERM quits cleanly and still reports the position to Jellyfin.
 TimeoutStopSec=10
