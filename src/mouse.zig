@@ -22,6 +22,8 @@ pub const Target = union(enum) {
     /// Controls of the video.
     button: usize,
     bar,
+    /// Skips an intro or the like.
+    skip,
     /// In the subtitle menu.
     track: usize,
     /// Does nothing, but covers what is below.

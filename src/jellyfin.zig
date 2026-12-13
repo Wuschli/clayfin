@@ -126,6 +126,28 @@ pub const Home = struct {
 /// A subtitle file next to the video, so not part of its stream.
 pub const Subtitle = struct { url: [:0]const u8, title: [:0]const u8 };
 
+/// A part of a video that can be skipped, as found by a plugin on the server.
+pub const Segment = struct {
+    kind: Kind,
+    /// In seconds.
+    start: f64,
+    end: f64,
+
+    pub const Kind = enum {
+        recap,
+        intro,
+        outro,
+
+        pub fn label(kind: Kind) []const u8 {
+            return switch (kind) {
+                .recap => "Skip recap",
+                .intro => "Skip intro",
+                .outro => "Skip credits",
+            };
+        }
+    };
+};
+
 /// What is needed to start a video.
 pub const Play = struct {
     arena: std.heap.ArenaAllocator,
@@ -133,6 +155,7 @@ pub const Play = struct {
     /// Where to resume.
     ticks: i64,
     subtitles: []const Subtitle,
+    segments: []const Segment = &.{},
     /// Only of an episode.
     series: ?[]const u8 = null,
     /// Neighbours of an episode.
@@ -355,6 +378,13 @@ pub const Client = struct {
         };
         const ticks = if (details.UserData) |data| data.PlaybackPositionTicks orelse 0 else 0;
         var result: Play = .{ .arena = undefined, .id = details.Id, .ticks = ticks, .subtitles = subtitles.items };
+        result.segments = self.fetchSegments(a, session, details.Id) catch |err| switch (err) {
+            error.Canceled, error.Unauthorized => return err,
+            else => blk: {
+                std.log.warn("segments: {t}", .{err}); // still playable
+                break :blk &.{};
+            },
+        };
         if (std.mem.eql(u8, details.Type, "Episode")) if (details.SeriesId) |series| {
             result.series = series;
             self.findNeighbours(a, session, series, &result) catch |err| switch (err) {
@@ -398,6 +428,31 @@ pub const Client = struct {
         const Reply = struct { MediaSources: ?[]const media_info.Source = null };
         const reply = try self.request(a, Reply, session, path, null);
         return media_info.init(arena, item.Name orelse "?", reply.MediaSources orelse &.{});
+    }
+
+    /// Empty unless a plugin on the server finds them, such as Intro Skipper.
+    fn fetchSegments(self: *Client, a: std.mem.Allocator, session: Session, id: []const u8) ![]const Segment {
+        const Reply = struct { Items: []const struct { Type: []const u8, StartTicks: i64, EndTicks: i64 } };
+        const path = try std.fmt.allocPrint(a, "/MediaSegments/{s}", .{id});
+        const reply = try self.request(a, Reply, session, path, null);
+        var segments: std.ArrayList(Segment) = .empty;
+        for (reply.Items) |item| {
+            const kind: Segment.Kind = if (std.mem.eql(u8, item.Type, "Recap"))
+                .recap
+            else if (std.mem.eql(u8, item.Type, "Intro"))
+                .intro
+            else if (std.mem.eql(u8, item.Type, "Outro"))
+                .outro
+            else
+                continue; // Preview and Commercial
+            const per_second: f64 = ticks_per_second;
+            try segments.append(a, .{
+                .kind = kind,
+                .start = @as(f64, @floatFromInt(item.StartTicks)) / per_second,
+                .end = @as(f64, @floatFromInt(item.EndTicks)) / per_second,
+            });
+        }
+        return segments.items;
     }
 
     fn findNeighbours(self: *Client, a: std.mem.Allocator, session: Session, series: []const u8, target: *Play) !void {

@@ -18,7 +18,8 @@ const mouse = @import("mouse.zig");
 const scroll = @import("scroll.zig");
 const Action = keymap.Action;
 
-const Row = enum { bar, buttons };
+/// `skip` is the button above the bar that skips an intro or the like.
+const Row = enum { skip, bar, buttons };
 const Button = enum { previous, play, next, stop, subtitles };
 var row: Row = .bar;
 var selected: Button = .play;
@@ -102,6 +103,29 @@ fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     command(mpv, &.{"stop"});
 }
 
+/// The segment that can be skipped right now. Of overlapping ones, the one
+/// that skips furthest, like a recap that contains the intro.
+fn skippable() ?jellyfin.Segment {
+    if (idle) return null;
+    const video = playing orelse return null;
+    var found: ?jellyfin.Segment = null;
+    for (video.segments) |segment| {
+        // Not in its last second, which would hardly be worth it.
+        if (position < segment.start or position >= segment.end - 1) continue;
+        if (found == null or segment.end > found.?.end) found = segment;
+    }
+    return found;
+}
+
+fn skipSegment(mpv: *c.mpv_handle) void {
+    const segment = skippable() orelse return;
+    // At the end of the video that ends it, as if it had run out.
+    position = segment.end;
+    row = .bar;
+    var buf: [32]u8 = undefined;
+    command(mpv, &.{ "seek", std.fmt.bufPrintZ(&buf, "{d:.3}", .{position}) catch return, "absolute" });
+}
+
 /// Holding the key down only makes sense for these.
 fn repeats(action: Action) bool {
     return switch (action) {
@@ -149,7 +173,8 @@ fn showOverlay() bool {
     hide_at = c.SDL_GetTicks() + overlay_ms;
     if (overlay) return false;
     overlay = true;
-    row = .bar;
+    // Select skips right away, as long as there is something to skip.
+    row = if (skippable() != null) .skip else .bar;
     selected = .play;
     return true;
 }
@@ -194,6 +219,7 @@ fn clickVideo(mpv: *c.mpv_handle, window: *c.SDL_Window, clicks: u8) !void {
             drag = mouse.fraction(.bar);
         },
         .track => |i| try chooseSubtitles(mpv, subtitles.choose(i)),
+        .skip => skipSegment(mpv),
         else => {},
     } else if (subtitles.isOpen()) {
         subtitles.close();
@@ -235,6 +261,25 @@ fn drawButton(button: Button, s: f32) void {
     }
 }
 
+/// Right-aligned in a line of width `w`.
+fn drawSkip(segment: jellyfin.Segment, w: f32, s: f32) void {
+    var line = ui.box(w, 52 * s, ui.none, 0);
+    line.layout.childAlignment.x = c.CLAY_ALIGN_X_RIGHT;
+    ui.open(line);
+    defer ui.close();
+    // Without the controls select skips, so it is focused then as well.
+    const focused = !overlay or row == .skip;
+    var d = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(.skip)) ui.hover else ui.dim, 26 * s);
+    d.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
+    const p: u16 = @intFromFloat(28 * s);
+    d.layout.padding = .{ .left = p, .right = p, .top = 0, .bottom = 0 };
+    d.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+    mouse.spot(&d, .skip);
+    ui.open(d);
+    ui.text(segment.kind.label(), 20 * s, ui.white);
+    ui.close();
+}
+
 fn triangle(w: f32, h: f32, direction: *const renderer.Shape) void {
     var d = ui.box(w, h, ui.white, 0);
     d.custom.customData = @constCast(direction);
@@ -249,7 +294,7 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
     ui.begin();
     if (idle) {
         browser.layout(w, h);
-    } else if (overlay) {
+    } else if (overlay or skippable() != null) {
         const s = h / 720; // same proportions on every screen
         const side: u16 = @intFromFloat(64 * s);
         const edge: u16 = @intFromFloat(48 * s);
@@ -260,10 +305,18 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         root.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_BOTTOM };
         ui.open(root);
 
-        // Padding, gaps, bar and buttons take about 220 units.
+        // Padding, gaps, bar and buttons take about 220 units, the skip button 76.
         const track_w = @max(w - 128 * s, 1);
-        subtitles.layout(track_w, h - 220 * s, s);
+        const segment = skippable();
         const thick: f32 = if (row == .bar) 16 * s else 8 * s;
+        if (overlay) subtitles.layout(track_w, h - (if (segment != null) 296 * s else 220 * s), s);
+        if (segment) |seg| drawSkip(seg, track_w, s);
+        if (!overlay) {
+            // Where bar and buttons would be, so the button stays in place.
+            ui.leaf(ui.box(1, thick + 24 * s + 52 * s, ui.none, 0));
+            ui.close();
+            return finishLayout(w, h);
+        }
         var track = ui.box(track_w, thick, ui.dim, thick / 2);
         mouse.spotAround(&track, .bar, 10 * s);
         ui.open(track);
@@ -280,6 +333,10 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         ui.close();
         ui.close();
     }
+    return finishLayout(w, h);
+}
+
+fn finishLayout(w: f32, h: f32) c.Clay_RenderCommandArray {
     if (!idle) stats.layout(h / 720);
     volume.layout(w, h / 720);
     return c.Clay_EndLayout();
@@ -599,6 +656,7 @@ pub fn main(init: std.process.Init) !void {
                 const was_idle = idle;
                 if (pollMpv(mpv, &browser) and (overlay or idle or volume.hide_at != 0)) dirty = true;
                 if (!was_idle) reporter.update(position, paused);
+                if (row == .skip and skippable() == null) row = .bar;
                 if (!was_idle and idle) {
                     reporter.stop();
                     if (queued) |item| browser.playNext(item) else browser.playbackEnded();
@@ -666,12 +724,17 @@ pub fn main(init: std.process.Init) !void {
                     if (in_menu) {
                         try chooseSubtitles(mpv, subtitles.handle(a));
                     } else switch (a) {
-                        .up => row = .bar,
-                        .down => row = .buttons,
-                        .left => if (row == .bar) command(mpv, &.{ "seek", "-10" }) else moveFocus(-1),
-                        .right => if (row == .bar) command(mpv, &.{ "seek", "10" }) else moveFocus(1),
+                        .up => row = if (row == .buttons or skippable() == null) .bar else .skip,
+                        .down => row = if (row == .skip) .bar else .buttons,
+                        // The skip button is alone in its row, so they seek there as well.
+                        .left => if (row == .buttons) moveFocus(-1) else command(mpv, &.{ "seek", "-10" }),
+                        .right => if (row == .buttons) moveFocus(1) else command(mpv, &.{ "seek", "10" }),
                         .play_pause => command(mpv, &.{ "cycle", "pause" }),
-                        .select => if (row == .bar) command(mpv, &.{ "cycle", "pause" }) else press(mpv, selected),
+                        .select => switch (row) {
+                            .skip => skipSegment(mpv),
+                            .bar => command(mpv, &.{ "cycle", "pause" }),
+                            .buttons => press(mpv, selected),
+                        },
                         .back => command(mpv, &.{"stop"}),
                         .previous => skip(mpv, .previous),
                         .next => skip(mpv, .next),
