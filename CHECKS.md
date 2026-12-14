@@ -99,7 +99,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       episode counts as watched; another key brings the other buttons.
 - [ ] The phone's fast forward and rewind buttons seek by 10 s.
 
-## Length and end time (not yet committed)
+## Length and end time (1b467d0)
 
 - [ ] Below the selected cover on the start page, and in the selected row of lists and search, "1 h 52 min ·
       ends at 22:41" (started videos: "… left"); the end time is right and moves on each minute while idle.
