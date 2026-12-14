@@ -3,6 +3,15 @@
 - [x] Buttons to skip the intro and the outro
 - [x] Option to start the next episode while the outro is running
 - [x] Interface to start other apps, e.g. YouTube in Chrome inside cage
+- [ ] System volume: apps do not use Clayfin's volume (it only sets mpv's), so Clayfin has to control
+      the volume of the system (PipeWire) instead. Then the volume keys work the same in Clayfin and in
+      apps, and an app starts with the volume last set.
+- [ ] Remap keys per app: YouTube does not react to the remote's OK button (Clayfin binds it as `Select`,
+      the browser seems to expect Enter). Like Back → Escape in `deploy/xkb`, but configurable, e.g. per
+      app in `apps.yml`. Check first with `evtest` which code the OK button sends.
+- [ ] Mouse per app: an option in `apps.yml` that overrides Clayfin's mouse setting (`--tv` turns the
+      mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
+      or off in an app although Clayfin uses the mouse.
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
