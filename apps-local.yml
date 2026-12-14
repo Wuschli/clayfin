@@ -1,8 +1,7 @@
 # Apps for tests on the desktop, used by ./run-apps.sh. They open as normal
 # windows: close them yourself, then Clayfin starts again.
 # Chrome gets its own profile, or it would hand the URL to a running Chrome and
-# return at once.
+# return at once. Images go into images/.
 YouTube:
-  # image: youtube.png
   command: google-chrome --user-data-dir="$HOME/.cache/clayfin-chrome" --no-first-run --user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36" --app=https://www.youtube.com/tv
 Wait 5 s: sleep 5

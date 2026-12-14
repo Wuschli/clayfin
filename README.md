@@ -71,9 +71,10 @@ Controller: D-pad, A, B, X (search), Y (menu), Start (quit).
 
 Other programs, such as YouTube in a browser, are listed in `apps.yml` as `Name: command` and appear
 in a row of their own on the start page, after Next Up. A picture for the tile is set with the longer form
-`Name:` and the indented keys `image:` (a PNG, 16:9 like Next Up, relative to `apps.yml`) and `command:`.
-Clayfin cannot hand over the screen itself, so it quits for them: `deploy/session.sh` runs Clayfin, starts the app when Clayfin quits with code 10, and Clayfin again when
-the app ends. Holding Back (or Esc) for a second ends the app, Power ends the app and the session.
+`Name:` and the indented keys `image:` and `command:`. The image is a PNG, 16:9 like Next Up, next to
+`apps.yml` or else in `images/` of the working directory, as in the repository.
+Clayfin cannot hand over the screen itself, so it quits for them: `deploy/session.sh` runs Clayfin,
+starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. Holding Back (or Esc) for a second ends the app, Power ends the app and the session.
 Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.
 On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose apps open as windows.
 

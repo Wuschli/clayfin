@@ -89,7 +89,7 @@ pub fn load(io: std.Io, arena: std.mem.Allocator, path: []const u8, environ: *co
     const dir = std.fs.path.dirname(path) orelse ".";
     for (@constCast(parsed)) |*app| {
         const image = app.image orelse continue;
-        const full = if (std.fs.path.isAbsolute(image)) image else std.fs.path.join(arena, &.{ dir, image }) catch continue;
+        const full = findImage(io, arena, dir, image) catch continue;
         app.image = std.fmt.allocPrint(arena, "{s}{s}", .{ file_prefix, full }) catch null;
     }
     list = parsed;
@@ -102,6 +102,23 @@ pub const file_prefix = "file:";
 /// The cover of an app, if it has one.
 pub fn cover(index: usize) ?[]const u8 {
     return if (index < list.len) list[index].image else null;
+}
+
+/// Where images are looked for when they are not next to the apps file, as in
+/// /etc/clayfin: the folder in the repository, for tests on the desktop.
+const image_dir = "images";
+
+/// The image next to the apps file, else in `image_dir`. If neither has it,
+/// the first, so the warning names the expected place.
+fn findImage(io: std.Io, arena: std.mem.Allocator, dir: []const u8, image: []const u8) ![]const u8 {
+    if (std.fs.path.isAbsolute(image)) return image;
+    const beside = try std.fs.path.join(arena, &.{ dir, image });
+    const cwd = std.Io.Dir.cwd();
+    if (cwd.access(io, beside, .{})) return beside else |_| {}
+    const fallback = try std.fs.path.join(arena, &.{ image_dir, image });
+    if (cwd.access(io, fallback, .{})) return fallback else |_| {}
+    std.log.warn("app image {s}: not found next to the apps file or in {s}/", .{ image, image_dir });
+    return beside;
 }
 
 /// Hands the command over. Afterwards Clayfin has to quit with `exit_code`.
