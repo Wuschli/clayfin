@@ -6,9 +6,9 @@
 - [x] System volume: apps do not use Clayfin's volume (it only sets mpv's), so Clayfin has to control
       the volume of the system (PipeWire) instead. Then the volume keys work the same in Clayfin and in
       apps, and an app starts with the volume last set.
-- [ ] Volume overlay in apps: the volume keys work in apps (`deploy/session.sh`), but nothing shows the
-      new volume. An indicator like Clayfin's, on top of the app (e.g. a layer-shell client, if cage
-      supports it, or a notification).
+- [x] Volume overlay in apps: the volume keys work in apps (`deploy/session.sh`), but nothing shows the
+      new volume. An indicator like Clayfin's, on top of the app. cage has no layer shell (also not 0.3.1),
+      so `tv --volume-overlay` shows it as an X11 override-redirect window on cage's Xwayland.
 - [x] Remap keys per app: YouTube does not react to the remote's OK button (`KEY_SELECT`; Chrome drops
       keys it has no DOM code for, also when XKB gives them another keysym). `keys: KEY_SELECT=KEY_ENTER`
       in `apps.yml`; `tv --key-proxy` passes the keys on through uinput with other codes, and replaces

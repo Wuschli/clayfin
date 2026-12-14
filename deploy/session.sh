@@ -5,12 +5,12 @@
 # While it runs, the keys of the section `apps` in keys.yml (from --keys, like
 # Clayfin) work: `close` ends the app and starts Clayfin again, `quit` ends the
 # app and the session, `volume_up`, `volume_down` and `mute` change the volume
-# of the system, as Clayfin does. Arguments go to Clayfin.
+# of the system, as Clayfin does, and show it on top of the app. Arguments go
+# to Clayfin.
 set -u
 
 CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/tv}
 HOLD_US=500000 # how long `hold` keys are held, as in Clayfin
-SINK=@DEFAULT_AUDIO_SINK@
 export CLAYFIN_LAUNCH="${XDG_RUNTIME_DIR:-/tmp}/clayfin-launch"
 QUIT="$CLAYFIN_LAUNCH.quit"
 # Keys the app gets as other keys, by evdev code ("from=to", 0 is none), for
@@ -79,13 +79,32 @@ act() {
         end_app "$2"
         ;;
     close) end_app "$2" ;;
-    volume_up | volume_down)
-        # In steps of 5 up to 100%, like Clayfin.
-        wpctl set-mute "$SINK" 0
-        wpctl set-volume -l 1 "$SINK" "5%$([[ $1 == volume_up ]] && echo + || echo -)"
-        ;;
-    mute) wpctl set-mute "$SINK" toggle ;;
+    volume_up | volume_down | mute) volume "$1" "$2" ;;
     esac
+}
+
+# Clayfin's volume overlay changes the volume as Clayfin does and shows its
+# indicator on the X display of the app with process group $2 (cage's
+# Xwayland). It starts with the first volume key and gets the next ones.
+volume() {
+    if [[ -z ${OVERLAY_PID:-} ]] || ! kill -0 "$OVERLAY_PID" 2>/dev/null; then
+        local display
+        display=$(app_display "$2")
+        coproc OVERLAY { DISPLAY=$display exec "$CLAYFIN" --volume-overlay; }
+    fi
+    echo "$1" >&"${OVERLAY[1]}"
+}
+
+# The X display that cage gave its app: one a process of the app's session $1
+# has, other than the one all of them got (on a desktop).
+app_display() {
+    local pid line
+    for pid in $(pgrep -s "$1"); do
+        while IFS= read -r -d '' line; do
+            [[ $line == DISPLAY=* && $line != "DISPLAY=${DISPLAY:-}" ]] && printf '%s' "${line#DISPLAY=}" && return 0
+        done 2>/dev/null <"/proc/$pid/environ"
+    done
+    return 0
 }
 
 # Reads evtest lines while the app with process group $1 runs. A key with a
@@ -177,6 +196,7 @@ run_app() {
 
 # Runs in its own process group, so it can be ended as a whole.
 if [[ ${1:-} == --watch ]]; then
+    trap '' PIPE # a volume overlay that ended does not end the watcher
     load_keys "$3"
     listen "$4" | handle_keys "$2"
     exit 0

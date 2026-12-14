@@ -79,7 +79,10 @@ Clayfin cannot hand over the screen itself, so it quits for them: `deploy/sessio
 starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. While it runs, the
 section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
 Escape or Back ends the app, Power ends the app and the session, and the volume keys change the system's
-volume as in Clayfin. In the app, Back becomes Escape, so a browser goes back in its web app, not in
+volume as in Clayfin and show it in the same indicator on top of the app. For that the script runs
+`tv --volume-overlay` with the first volume key: cage has no layer shell, so the indicator is an X11 window
+(override-redirect, of type notification) on cage's Xwayland, which does not take the keyboard from the app.
+SDL needs X11 for it (`build-sdl.sh`); without it, or without Xwayland, only the volume changes. In the app, Back becomes Escape, so a browser goes back in its web app, not in
 its history, and Home reaches only the script. Further keys can send other keys per app with an indented
 `keys:`, such as `keys: KEY_SELECT=KEY_ENTER` for YouTube: Chrome ignores the remote's OK button (`KEY_SELECT`)
 entirely. For this the script runs `tv --key-proxy`, which takes over the keyboards and passes their keys on
@@ -115,7 +118,7 @@ Packages:
       libdisplay-info-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
       libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
       libswresample-dev libswscale-dev libass-dev libfreetype-dev \
-      libfontconfig-dev
+      libfontconfig-dev libx11-dev libxext-dev xwayland
 
 Zig 0.16 comes from ziglang.org. Debian's SDL is too old, so it is built as well:
 

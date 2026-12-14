@@ -8,9 +8,9 @@ keyboard:
   down: [Down]
   left: [Left]
   right: [Right]
-  select: [Return, Select]
+  select: [Return, Select, KEY_SELECT]  # KEY_SELECT: a remote's OK on a desktop
   back: [Escape, Backspace, AC Back]
-  menu: [Application, Menu, hold Return, hold Select]
+  menu: [Application, Menu, hold Return, hold Select, hold KEY_SELECT]
   search: [S, AC Search]
   fullscreen: [F]
   play_pause: [Space, MediaPlayPause]

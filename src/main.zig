@@ -18,6 +18,7 @@ const mouse = @import("mouse.zig");
 const scroll = @import("scroll.zig");
 const apps = @import("apps.zig");
 const keyproxy = @import("keyproxy.zig");
+const volume_overlay = @import("overlay.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -544,6 +545,9 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, arg, "--key-proxy")) {
             // For deploy/session.sh while an app runs, not Clayfin itself.
             return keyproxy.run(init.io, args.next() orelse "", keymap.linuxName);
+        } else if (std.mem.eql(u8, arg, "--volume-overlay")) {
+            // Also for deploy/session.sh: the volume keys in an app.
+            return volume_overlay.run(init.io, gpa);
         } else if (std.mem.eql(u8, arg, "--apps")) {
             apps_path = args.next() orelse return error.MissingAppsPath;
         } else if (std.mem.eql(u8, arg, "--keys")) {

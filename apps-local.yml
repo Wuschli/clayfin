@@ -4,4 +4,8 @@
 # return at once. Images go into images/.
 YouTube:
   command: google-chrome --user-data-dir="$HOME/.cache/clayfin-chrome" --no-first-run --user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36" --app=https://www.youtube.com/tv
+# As on the TV: in cage, which opens as a window here. Only there the volume
+# keys show Clayfin's indicator on top of the app.
+YouTube in cage:
+  command: cage -- google-chrome --ozone-platform=wayland --user-data-dir="$HOME/.cache/clayfin-chrome" --no-first-run --noerrdialogs --kiosk --user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36" https://www.youtube.com/tv
 Wait 5 s: sleep 5

@@ -155,7 +155,8 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
     c.glDisable(c.GL_CULL_FACE);
     c.glEnable(c.GL_BLEND);
     c.glBlendEquation(c.GL_FUNC_ADD);
-    c.glBlendFunc(c.GL_SRC_ALPHA, c.GL_ONE_MINUS_SRC_ALPHA);
+    // Premultiplied alpha in the window, for a transparent one (overlay.zig).
+    c.glBlendFuncSeparate(c.GL_SRC_ALPHA, c.GL_ONE_MINUS_SRC_ALPHA, c.GL_ONE, c.GL_ONE_MINUS_SRC_ALPHA);
     c.glUseProgram(program);
     c.glBindVertexArray(vao);
     text.bind();

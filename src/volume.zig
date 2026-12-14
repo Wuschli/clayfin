@@ -37,24 +37,34 @@ var worker: ?std.Io.Future(void) = null;
 /// run. Call after mpv's config file is loaded, so this wins over a `volume`
 /// in there.
 pub fn init(io: std.Io, gpa: std.mem.Allocator, mpv: *c.mpv_handle) void {
-    if (readSystem(io, gpa)) |now| {
-        level = now.level;
-        muted = now.muted;
+    if (initSystem(io, gpa)) {
         // The system does the work, mpv stays at full volume.
         var full: f64 = 100;
         _ = c.mpv_set_property(mpv, "volume", c.MPV_FORMAT_DOUBLE, &full);
-        wanted.raw = encode(level, muted);
-        worker = io.concurrent(work, .{ io, wanted.raw }) catch |err| {
-            std.log.warn("volume: {t}, using mpv's", .{err});
-            return restore(io, mpv);
-        };
-        system = true;
-        std.log.info("volume: system, {d:.0}%{s}", .{ level, if (muted) " (muted)" else "" });
         migrate(io);
-    } else |err| {
-        std.log.warn("volume: no system volume ({t}), using mpv's", .{err});
+    } else {
+        std.log.warn("volume: using mpv's", .{});
         restore(io, mpv);
     }
+}
+
+/// Takes the system's volume and from now on changes that one. Returns false
+/// without PipeWire.
+pub fn initSystem(io: std.Io, gpa: std.mem.Allocator) bool {
+    const now = readSystem(io, gpa) catch |err| {
+        std.log.warn("volume: no system volume ({t})", .{err});
+        return false;
+    };
+    level = now.level;
+    muted = now.muted;
+    wanted.raw = encode(level, muted);
+    worker = io.concurrent(work, .{ io, wanted.raw }) catch |err| {
+        std.log.warn("volume: {t}", .{err});
+        return false;
+    };
+    system = true;
+    std.log.info("volume: system, {d:.0}%{s}", .{ level, if (muted) " (muted)" else "" });
+    return true;
 }
 
 /// Waits until the system has the last volume set. Call before quitting, so an
@@ -109,8 +119,9 @@ pub fn save(io: std.Io) void {
     if (state.write(io, file, data)) saved = level;
 }
 
-/// Takes care of the volume keys. Returns false for all others.
-pub fn handle(io: std.Io, mpv: *c.mpv_handle, action: Action) bool {
+/// Takes care of the volume keys. Returns false for all others. Without mpv,
+/// only the system's volume changes.
+pub fn handle(io: std.Io, mpv: ?*c.mpv_handle, action: Action) bool {
     switch (action) {
         .volume_up, .volume_down => {
             changed = true;
@@ -119,15 +130,15 @@ pub fn handle(io: std.Io, mpv: *c.mpv_handle, action: Action) bool {
                 level = std.math.clamp(@round(level + delta), 0, 100);
                 muted = false;
                 apply(io);
-            } else {
-                run(mpv, &.{ "set", "mute", "no", null });
-                run(mpv, &.{ "add", "volume", if (action == .volume_up) "5" else "-5", null });
+            } else if (mpv) |m| {
+                run(m, &.{ "set", "mute", "no", null });
+                run(m, &.{ "add", "volume", if (action == .volume_up) "5" else "-5", null });
             }
         },
         .mute => if (system) {
             muted = !muted;
             apply(io);
-        } else run(mpv, &.{ "cycle", "mute", null }),
+        } else if (mpv) |m| run(m, &.{ "cycle", "mute", null }),
         else => return false,
     }
     hide_at = c.SDL_GetTicks() + visible_ms;
@@ -227,14 +238,29 @@ pub fn expired() bool {
     return true;
 }
 
+/// The size of the indicator, at scale `s`.
+pub fn size(s: f32) [2]f32 {
+    return .{ 190 * s, 36 * s };
+}
+
+/// Where the indicator goes on a screen `width` wide.
+pub fn place(width: f32, s: f32) [2]f32 {
+    return .{ width - size(s)[0] - 24 * s, 24 * s };
+}
+
 pub fn layout(width: f32, s: f32) void {
     if (hide_at == 0) return;
-    const panel_w = 190 * s;
-    var panel = ui.box(panel_w, 36 * s, ui.panel, 18 * s);
+    layoutAt(place(width, s), s);
+}
+
+/// The indicator with its top left corner at `at`.
+pub fn layoutAt(at: [2]f32, s: f32) void {
+    const panel_w, const panel_h = size(s);
+    var panel = ui.box(panel_w, panel_h, ui.panel, panel_h / 2);
     panel.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
     panel.layout.childGap = @intFromFloat(10 * s);
     panel.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
-    panel.floating.offset = .{ .x = width - panel_w - 24 * s, .y = 24 * s };
+    panel.floating.offset = .{ .x = at[0], .y = at[1] };
     ui.open(panel);
 
     // A loudspeaker: a small box in front of a cone.
