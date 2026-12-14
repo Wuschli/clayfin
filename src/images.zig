@@ -1,7 +1,9 @@
-//! Covers: loaded and decoded in the background, kept as GL textures.
+//! Covers: loaded and decoded in the background, kept as GL textures. Most
+//! come from the server, those of apps from disk.
 const std = @import("std");
 const c = @import("c");
 const jellyfin = @import("jellyfin.zig");
+const apps = @import("apps.zig");
 
 pub const Image = struct {
     texture: c.GLuint = 0,
@@ -105,7 +107,10 @@ pub const Images = struct {
             done.store(true, .release);
             self.wake();
         }
-        const png = try self.client.image(path);
+        const png = if (std.mem.startsWith(u8, path, apps.file_prefix))
+            try std.Io.Dir.cwd().readFileAlloc(self.io, path[apps.file_prefix.len..], self.gpa, .limited(16 * 1024 * 1024))
+        else
+            try self.client.image(path);
         defer self.gpa.free(png);
         const stream = c.SDL_IOFromConstMem(png.ptr, png.len) orelse return error.Decode;
         const surface = c.SDL_LoadPNG_IO(stream, true) orelse return error.Decode;

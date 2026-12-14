@@ -16,6 +16,7 @@ const state = @import("state.zig");
 const hidden = @import("hidden.zig");
 const mouse = @import("mouse.zig");
 const scroll = @import("scroll.zig");
+const apps = @import("apps.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -468,11 +469,13 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
     }
 }
 
-pub fn main(init: std.process.Init) !void {
+/// Returns `apps.exit_code` when an app should run.
+pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
     var drm = false;
     var config_path: []const u8 = "config.yml";
     var keys_path: []const u8 = "keys.yml";
+    var apps_path: []const u8 = "apps.yml";
     var mpv_conf: [:0]const u8 = "mpv.conf";
     var mpv_conf_given = false;
     var args = init.minimal.args.iterate();
@@ -483,6 +486,8 @@ pub fn main(init: std.process.Init) !void {
             always_fullscreen = true;
         } else if (std.mem.eql(u8, arg, "--tv")) {
             mouse.enabled = false;
+        } else if (std.mem.eql(u8, arg, "--apps")) {
+            apps_path = args.next() orelse return error.MissingAppsPath;
         } else if (std.mem.eql(u8, arg, "--keys")) {
             keys_path = args.next() orelse return error.MissingKeysPath;
         } else if (std.mem.eql(u8, arg, "--mpv-config")) {
@@ -521,6 +526,7 @@ pub fn main(init: std.process.Init) !void {
     var flags: c.SDL_WindowFlags = c.SDL_WINDOW_OPENGL;
     flags |= if (drm) c.SDL_WINDOW_FULLSCREEN else c.SDL_WINDOW_RESIZABLE;
     keymap.load(init.io, gpa, keys_path);
+    apps.load(init.io, init.arena.allocator(), apps_path, init.environ_map);
 
     const window = c.SDL_CreateWindow("tv", 1280, 720, flags) orelse return error.Window;
     defer c.SDL_DestroyWindow(window);
@@ -619,6 +625,7 @@ pub fn main(init: std.process.Init) !void {
     var dirty = true;
     var new_frame = false; // the next redraw shows a new video frame
     var running = true;
+    var exit_code: u8 = 0;
     while (running) {
         var ev: c.SDL_Event = undefined;
         // Sleeps while there is nothing to do.
@@ -809,6 +816,17 @@ pub fn main(init: std.process.Init) !void {
                 dirty = true;
             }
         }
+        if (browser.takeLaunch()) |i| {
+            if (apps.launch(init.io, i)) {
+                exit_code = apps.exit_code;
+                running = false;
+                continue;
+            } else |err| {
+                std.log.err("app: {t}", .{err});
+                browser.say("The app could not be started.");
+                dirty = true;
+            }
+        }
         const typing = idle and browser.typing();
         if (typing != c.SDL_TextInputActive(window)) {
             _ = if (typing) c.SDL_StartTextInput(window) else c.SDL_StopTextInput(window);
@@ -879,4 +897,6 @@ pub fn main(init: std.process.Init) !void {
         if (idle) images.endFrame() else stats.swapped(mpv, window, new_frame);
         new_frame = false;
     }
+    // The defers still run: the position is reported, the volume saved.
+    return exit_code;
 }

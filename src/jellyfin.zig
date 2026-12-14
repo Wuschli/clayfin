@@ -111,6 +111,8 @@ pub const Row = struct {
     selected: usize = 0,
     scroll: Scroll = .{},
     next_up: bool = false,
+    /// One of the rows of what was recently added.
+    latest: bool = false,
 };
 
 /// The start page.
@@ -489,6 +491,7 @@ pub const Client = struct {
                 .title = try std.fmt.allocPrint(a, "Recently Added in {s}", .{view.Name orelse "?"}),
                 .kind = if (view.collection("homevideos") or view.collection("musicvideos")) .wide else .posters,
                 .items = usableItems(latest),
+                .latest = true,
             });
         }
 

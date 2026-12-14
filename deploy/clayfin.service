@@ -20,7 +20,8 @@ TTYVTDisallocate=yes
 Environment=LD_LIBRARY_PATH=/opt/clayfin/lib
 ExecStartPre=-+/usr/local/bin/tv-hdmi-power.sh on
 ExecStartPre=+/usr/bin/chvt 7
-ExecStart=/opt/clayfin/bin/tv --drm --tv --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml --mpv-config /etc/clayfin/mpv.conf
+# Runs Clayfin, and in between the apps chosen in it.
+ExecStart=/opt/clayfin/bin/session.sh --drm --tv --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml --mpv-config /etc/clayfin/mpv.conf --apps /etc/clayfin/apps.yml
 # Two seconds later: systemd resets the console after this, which would turn the
 # picture on again. Timers may be late by a minute unless told otherwise. A
 # second stop within that time does not need its own.

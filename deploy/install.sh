@@ -5,14 +5,14 @@ set -eu
 [ -x zig-out/bin/tv ] || { echo "build first" >&2; exit 1; }
 
 install -d /opt/clayfin/bin /opt/clayfin/lib
-install -m 755 zig-out/bin/tv deploy/power-key.sh deploy/screen-off.sh /opt/clayfin/bin/
+install -m 755 zig-out/bin/tv deploy/power-key.sh deploy/screen-off.sh deploy/session.sh /opt/clayfin/bin/
 # Replaces the files instead of writing into them: a running Clayfin still uses
 # the old ones and would crash.
 cp -P --remove-destination mpv-next/lib/*.so* /opt/clayfin/lib/
 chown -R root:root /opt/clayfin
 
 install -d /etc/clayfin
-for f in keys.yml mpv.conf; do
+for f in keys.yml mpv.conf apps.yml; do
     [ -e "/etc/clayfin/$f" ] || install -m 644 "$f" /etc/clayfin/
 done
 if [ ! -e /etc/clayfin/config.yml ]; then

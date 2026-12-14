@@ -25,7 +25,7 @@ Run:
     ./run.sh --drm      # DRM/KMS (from a TTY without a desktop)
     ./run.sh --tv       # for a remote: no cursor, the mouse does nothing
 
-Options: `--config FILE` (default `config.yml`), `--keys FILE`,
+Options: `--config FILE` (default `config.yml`), `--keys FILE`, `--apps FILE` (default `apps.yml`),
 `--mpv-config FILE` (default `mpv.conf`), `--stats`, `--tv`, `--drm`.
 
 `mpv.conf` takes any mpv option and is read at startup. Only this file is used, not `~/.config/mpv`.
@@ -69,6 +69,14 @@ The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
 Controller: D-pad, A, B, X (search), Y (menu), Start (quit).
 
+Other programs, such as YouTube in a browser, are listed in `apps.yml` as `Name: command` and appear
+in a row of their own on the start page, after Next Up. A picture for the tile is set with the longer form
+`Name:` and the indented keys `image:` (a PNG, 16:9 like Next Up, relative to `apps.yml`) and `command:`.
+Clayfin cannot hand over the screen itself, so it quits for them: `deploy/session.sh` runs Clayfin, starts the app when Clayfin quits with code 10, and Clayfin again when
+the app ends. Holding Back (or Esc) for a second ends the app, Power ends the app and the session.
+Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.
+On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose apps open as windows.
+
 Keys are set in `keys.yml`, with the names SDL gives them, like `S` or `MediaPlayPause`. They are the same on every system.
 Special keys of a remote that SDL has no name for can be bound by their system code:
 
@@ -96,5 +104,5 @@ Zig 0.16 comes from ziglang.org. Debian's SDL is too old, so it is built as well
     PKG_CONFIG_PATH=$PWD/mpv-next/lib/pkgconfig zig build -Doptimize=ReleaseSafe
     sudo deploy/install.sh
 
-That installs to `/opt/clayfin`, settings live in `/etc/clayfin`. `clayfin.service` runs as user `tv`.
+That installs to `/opt/clayfin`, settings live in `/etc/clayfin` (also `apps.yml`). `clayfin.service` runs as user `tv`.
 `clayfin-power.service` starts it with the power key of the remote; `quit: [Q, Power]` in `keys.yml` ends it.

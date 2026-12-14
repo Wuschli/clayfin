@@ -2,7 +2,7 @@
 
 - [x] Buttons to skip the intro and the outro
 - [x] Option to start the next episode while the outro is running
-- [ ] Interface to start other apps, e.g. YouTube in Chrome inside cage
+- [x] Interface to start other apps, e.g. YouTube in Chrome inside cage
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 

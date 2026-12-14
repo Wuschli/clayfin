@@ -11,6 +11,7 @@ const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
 const Images = @import("images.zig").Images;
 const mouse = @import("mouse.zig");
+const apps = @import("apps.zig");
 const Scroll = @import("scroll.zig").Scroll;
 const notch = @import("scroll.zig").notch;
 const Action = @import("keymap.zig").Action;
@@ -62,6 +63,7 @@ const Menu = struct {
     /// `direct`: select plays shows on this page instead of opening them.
     fn init(item: jellyfin.Item, direct: bool, next_up: bool) Menu {
         var menu: Menu = .{ .item = item };
+        if (appIndex(item) != null) return menu;
         if (item.folder()) {
             if (direct and show(item)) menu.add(.library);
             return menu;
@@ -96,6 +98,33 @@ const Mark = struct {
         return self.id_buf[0..self.id_len];
     }
 };
+
+/// Apps are shown as items of type "App", in a row of their own.
+fn appIndex(item: jellyfin.Item) ?usize {
+    if (!item.is("App")) return null;
+    return std.fmt.parseInt(usize, item.Id["app:".len..], 10) catch null;
+}
+
+/// Adds the apps as a row of their own, before what was recently added.
+fn addApps(home: *jellyfin.Home) !void {
+    const list = apps.all();
+    if (list.len == 0) return;
+    const a = home.arena.allocator();
+    const items = try a.alloc(jellyfin.Item, list.len);
+    for (list, items, 0..) |app, *item, i| {
+        item.* = .{ .Id = try std.fmt.allocPrint(a, "app:{d}", .{i}), .Name = app.name, .Type = "App" };
+    }
+    var at = home.rows.len;
+    for (home.rows, 0..) |row, i| if (row.latest) {
+        at = i;
+        break;
+    };
+    const rows = try a.alloc(jellyfin.Row, home.rows.len + 1);
+    @memcpy(rows[0..at], home.rows[0..at]);
+    rows[at] = .{ .title = "Apps", .kind = .wide, .items = items };
+    @memcpy(rows[at + 1 ..], home.rows[at..]);
+    home.rows = rows;
+}
 
 fn show(item: jellyfin.Item) bool {
     return item.is("Series") or item.is("Season");
@@ -153,6 +182,8 @@ pub const Browser = struct {
     /// Formatted strings of the current frame.
     frame: std.heap.ArenaAllocator,
     page: usize = 1,
+    /// An app was chosen; Clayfin quits for it.
+    launch: ?usize = null,
 
     pub fn deinit(self: *Browser) void {
         self.cancel();
@@ -322,6 +353,11 @@ pub const Browser = struct {
     }
 
     /// The video to play, once after it was chosen. The caller owns it.
+    pub fn takeLaunch(self: *Browser) ?usize {
+        defer self.launch = null;
+        return self.launch;
+    }
+
     pub fn takeChosen(self: *Browser) ?jellyfin.Play {
         defer self.chosen = null;
         return self.chosen;
@@ -377,6 +413,7 @@ pub const Browser = struct {
     fn setHome(self: *Browser, loaded: jellyfin.Home) void {
         var new = loaded;
         removeHidden(&new);
+        addApps(&new) catch |err| std.log.err("apps: {t}", .{err});
         var row: ?usize = null;
         if (self.home) |*old| {
             for (new.rows, 0..) |*r, i| for (old.rows, 0..) |o, k| {
@@ -633,7 +670,9 @@ pub const Browser = struct {
             .select => {
                 if (self.onButton(row.*)) return self.openSearch();
                 const item = row.items[row.selected];
-                if (show(item)) self.load(.{ .first = item }) else self.choose(item);
+                if (appIndex(item)) |i| {
+                    self.launch = i;
+                } else if (show(item)) self.load(.{ .first = item }) else self.choose(item);
             },
             else => {},
         }
@@ -1044,7 +1083,9 @@ pub const Browser = struct {
         }
         // Few fixed sizes, so resizing the window does not reload everything.
         const q = @ceil(s * 2) / 2;
-        const cover = if (item.cover(a, row.kind == .wide, @intFromFloat(size.w * q), @intFromFloat(size.h * q))) |path| self.images.get(path) else null;
+        const app = appIndex(item);
+        const path = if (app) |i| apps.cover(i) else item.cover(a, row.kind == .wide, @intFromFloat(size.w * q), @intFromFloat(size.h * q));
+        const cover = if (path) |p| self.images.get(p) else null;
         const percent: f64 = if (item.UserData) |data| data.PlayedPercentage orelse 0 else 0;
         const started = !item.folder() and percent > 0 and percent < 100;
         if (cover) |image| {
@@ -1054,6 +1095,8 @@ pub const Browser = struct {
         if (started) picture.layout.childAlignment.y = c.CLAY_ALIGN_Y_BOTTOM;
         picture.layout.padding.bottom = @intFromFloat(8 * s);
         ui.open(picture);
+        // Without a cover, an app shows its name.
+        if (app != null and cover == null) ui.text(fit(a, name, 20 * s, w - 16 * s), 20 * s, ui.white);
         if (started) {
             const track = w - 16 * s;
             ui.open(ui.box(track, 5 * s, ui.dim, 2.5 * s));
