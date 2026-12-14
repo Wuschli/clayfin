@@ -35,7 +35,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Wake-on-LAN for the server, when it does not answer (see below).
 - [x] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
 - [x] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
-- [ ] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
+- [x] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
 - [ ] On hold until there is hardware for it: HDMI-CEC, switch the TV on and off with Clayfin, and its
       input to the box (see below).
 - [ ] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player

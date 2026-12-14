@@ -109,9 +109,24 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] Below the selected cover on the start page, and in the selected row of lists and search, "1 h 52 min ·
       ends at 22:41" (started videos: "… left"); the end time is right and moves on each minute while idle.
 
-## Surround sound (README)
+## Surround sound (README, d408ed4)
 
+- [ ] Only for passthrough: `install.sh` keeps `/etc/clayfin/mpv.conf`, so the new line from the repo's
+      `mpv.conf` does not reach the TV by itself. Add `audio-spdif=ac3,eac3,dts,dts-hd,truehd` there (only
+      the formats the receiver decodes).
 - [ ] With a surround profile of the HDMI card (`pactl set-card-profile`), a 5.1 film reaches the TV or
       receiver with all channels, not mixed down to stereo.
 - [ ] Only with an AV receiver: passthrough as the README describes it (`audio-spdif`, `set-sink-formats`);
       the receiver shows "Dolby Digital", "DTS" or "TrueHD". Not tried anywhere yet.
+
+## Refresh rate of the video (this commit)
+
+- [ ] `refresh_rate: match` in `/etc/clayfin/config.yml`. At the start, `journalctl _UID=1001` lists the
+      rates the TV offers (`refresh rate: 1920×1080 at 60.000 Hz, offered: …`). A film at 23.976 fps:
+      the TV goes black once, the film starts only after that (nothing missed), and the log shows
+      `refresh rate: 23.976 Hz for 23.976 fps` (or 24 Hz). The TV's info shows 24p / 23.98 Hz.
+- [ ] Stop: back to the normal mode (`refresh rate: back to the normal mode`), the start page looks as before.
+- [ ] Next episode of a show at the same rate: no further switch; at another rate one switch.
+- [ ] `refresh_rate_wait` long enough for the TV (and the DP→HDMI adapter); else raise it.
+- [ ] Opening an app and coming back while the mode is switched: the app and Clayfin show at the normal mode.
+- [ ] Without the line, or with `refresh_rate: fixed`: everything stays at 60 Hz as before.

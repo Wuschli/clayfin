@@ -23,6 +23,7 @@ const seek = @import("seek.zig");
 const remote = @import("remote.zig");
 const wol = @import("wol.zig");
 const pause = @import("pause.zig");
+const display = @import("display.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -67,6 +68,12 @@ const sub_add_tag: u64 = 1 << 32;
 var audio_id: ?i64 = null;
 /// Playback waits while the start asks for a track.
 var paused_for_choice = false;
+/// The display switched its refresh rate for the chosen video, which starts
+/// at this time (SDL ticks), once the TV shows a picture again. 0: none.
+var start_after_switch: u64 = 0;
+/// Back to the normal refresh rate at this time, unless another video starts
+/// before. 0: none.
+var restore_rate_at: u64 = 0;
 /// Answers to that question, tried for the next episodes of the same show.
 const Answer = struct {
     buf: [16]u8 = undefined,
@@ -1002,6 +1009,7 @@ pub fn main(init: std.process.Init) !u8 {
     const window = c.SDL_CreateWindow("tv", 1280, 720, flags) orelse return error.Window;
     defer c.SDL_DestroyWindow(window);
     if (!mouse.enabled) _ = c.SDL_HideCursor();
+    display.init(window, settings.match_refresh_rate, drm, settings.refresh_rate_wait);
     const gl = c.SDL_GL_CreateContext(window) orelse return error.GlContext;
     defer _ = c.SDL_GL_DestroyContext(gl);
     _ = c.SDL_GL_SetSwapInterval(1);
@@ -1115,6 +1123,8 @@ pub fn main(init: std.process.Init) !u8 {
         if (held) |hold| deadline = @min(deadline, hold.at);
         if (seek.target != null) deadline = @min(deadline, seek.send_at);
         if (notice_until != 0) deadline = @min(deadline, notice_until);
+        if (start_after_switch != 0) deadline = @min(deadline, start_after_switch);
+        if (restore_rate_at != 0) deadline = @min(deadline, restore_rate_at);
         deadline = @min(deadline, pause.deadline());
         // The clock at the top, end times on the pages; while a video runs, its frames redraw it.
         if (pause.showsClock() and (idle or paused)) deadline = @min(deadline, pause.nextMinute());
@@ -1243,6 +1253,10 @@ pub fn main(init: std.process.Init) !u8 {
                 if (!was_idle) reporter.update(if (finished and duration > 0) duration else position, paused, reportDetails());
                 checkOffers();
                 if (!was_idle and idle) {
+                    // Another video follows at once: its rate is set when it starts.
+                    if (queued == null and remote_queued == null) {
+                        _ = display.restore();
+                    } else if (display.enabled) restore_rate_at = c.SDL_GetTicks() + 5000;
                     reporter.stop();
                     if (queued) |item| browser.playNext(item) else if (remote_queued) |wanted| browser.playRemote(wanted) else browser.playbackEnded();
                     queued = null;
@@ -1270,7 +1284,17 @@ pub fn main(init: std.process.Init) !u8 {
                         dirty = true;
                     }
                 }
-                if (browser.takeChosen()) |video| {
+                // A switch of the refresh rate first, then the video, so nothing of it is missed.
+                const may_start = if (start_after_switch != 0)
+                    c.SDL_GetTicks() >= start_after_switch
+                else if (browser.chosen) |video| blk: {
+                    if (!display.fit(video.fps) or display.wait_ms == 0) break :blk true;
+                    start_after_switch = c.SDL_GetTicks() + display.wait_ms;
+                    break :blk false;
+                } else true;
+                if (may_start) if (browser.takeChosen()) |video| {
+                    start_after_switch = 0;
+                    restore_rate_at = 0;
                     if (playing) |*old| old.deinit();
                     playing = video;
                     // Fresh renderer, so no VO or hwdec state survives a stop.
@@ -1305,11 +1329,12 @@ pub fn main(init: std.process.Init) !u8 {
                     overlay = false;
                     mouse.active = false;
                     mouse.stale = true;
-                }
+                };
             }
-            if (action) |a| {
+            // Keys do nothing while the TV is black after a switch.
+            if (action) |a| if (start_after_switch == 0) {
                 if (try perform(mpv, window, &browser, a, &running)) dirty = true;
-            }
+            };
         }
         if (browser.takeLaunch()) |i| {
             if (apps.launch(init.io, i, mouse.enabled, keymap.linuxCode)) {
@@ -1347,6 +1372,12 @@ pub fn main(init: std.process.Init) !u8 {
         if (report_soon) {
             report_soon = false;
             if (!idle) reporter.nudge();
+        }
+        if (start_after_switch != 0 and c.SDL_GetTicks() >= start_after_switch) wake(); // starts it
+        if (restore_rate_at != 0 and c.SDL_GetTicks() >= restore_rate_at) {
+            restore_rate_at = 0;
+            // The next video did not come (e.g. it failed to load).
+            if (idle and start_after_switch == 0) _ = display.restore();
         }
         if (notice_until != 0 and c.SDL_GetTicks() >= notice_until) {
             notice_until = 0;

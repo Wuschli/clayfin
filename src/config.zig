@@ -21,6 +21,11 @@ pub const Config = struct {
     server_mac: ?wol.Mac = null,
     /// Woken with Wake-on-LAN when Clayfin starts.
     tv_mac: ?wol.Mac = null,
+    /// `refresh_rate: match`: with --drm, the display switches to a refresh
+    /// rate that fits the video while it plays. `fixed`: it keeps its mode.
+    match_refresh_rate: bool = false,
+    /// Seconds the video waits after such a switch, until the TV shows a picture.
+    refresh_rate_wait: u32 = 3,
 
     /// The subtitle languages for an audio track in `audio_language`.
     pub fn subtitlesFor(self: *const Config, audio_language: []const u8) []const []const u8 {
@@ -110,6 +115,20 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
                 return error.InvalidConfig;
             };
             if (key[0] == 's') config.server_mac = mac else config.tv_mac = mac;
+        } else if (std.mem.eql(u8, key, "refresh_rate")) {
+            if (std.mem.eql(u8, v, "match")) {
+                config.match_refresh_rate = true;
+            } else if (std.mem.eql(u8, v, "fixed")) {
+                config.match_refresh_rate = false;
+            } else {
+                std.log.err("config line {d}: 'refresh_rate' takes match or fixed", .{number});
+                return error.InvalidConfig;
+            }
+        } else if (std.mem.eql(u8, key, "refresh_rate_wait")) {
+            config.refresh_rate_wait = std.fmt.parseInt(u32, std.mem.trimEnd(u8, std.mem.trimEnd(u8, v, "s"), " "), 10) catch {
+                std.log.err("config line {d}: 'refresh_rate_wait' takes seconds, e.g. 3", .{number});
+                return error.InvalidConfig;
+            };
         } else std.log.warn("config line {d}: unknown key", .{number});
     }
     config.subtitles_for = rules.items;
@@ -147,6 +166,8 @@ test parse {
         \\  zh: [de, en, none]
         \\dim_after: 10 min
         \\server_mac: aa:bb:cc:dd:ee:ff  # NAS
+        \\refresh_rate: match
+        \\refresh_rate_wait: 5 s
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
     try std.testing.expectEqualStrings("john-doe", config.username);
@@ -163,10 +184,14 @@ test parse {
     try std.testing.expectEqual(10, config.dim_after);
     try std.testing.expectEqual(0xff, config.server_mac.?[5]);
     try std.testing.expect(config.tv_mac == null);
+    try std.testing.expect(config.match_refresh_rate);
+    try std.testing.expectEqual(5, config.refresh_rate_wait);
 
     const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
     try std.testing.expectEqualStrings("", quick.username);
     try std.testing.expectEqual(5, quick.dim_after);
+    try std.testing.expect(!quick.match_refresh_rate);
+    try std.testing.expect(!(try parse(arena.allocator(), "server: http://jf\nrefresh_rate: fixed\n")).match_refresh_rate);
     try std.testing.expectEqual(0, (try parse(arena.allocator(), "server: http://jf\ndim_after: off\n")).dim_after);
     try std.testing.expectEqualStrings("", value(" # only a comment"));
 }

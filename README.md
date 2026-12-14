@@ -40,6 +40,18 @@ The packet goes as a broadcast to port 9 and 7 of the local network. The machine
 in the server's BIOS and network card (`ethtool -s eth0 wol g`), on the TV often "Turn on via LAN/Wi-Fi" or
 "Quick Start", ideally wired. Switching the TV off over the network is not supported.
 
+With `--drm`, the display can switch to a refresh rate that fits the video while it plays, as films at
+23.976 fps judder at 60 Hz (every other frame stays longer). Off by default:
+
+    refresh_rate: match      # or: fixed (the default), the display keeps its mode
+    refresh_rate_wait: 3     # seconds the video waits after a switch, until the TV shows a picture
+
+Clayfin takes the frame rate Jellyfin found and picks a mode of the same resolution at an exact multiple of
+it (23.976 fps → 23.976 Hz, else 24 Hz; 25 → 50 Hz; 30 → stays at 60 Hz), or keeps the mode if none fits.
+The TV goes black for a moment at each switch; meanwhile the start page stays and keys do nothing. Back to
+the normal mode when the video stops, not between episodes of the same rate. At the start the log lists the rates the TV
+offers at its resolution, and later which one was chosen (`refresh rate: …`).
+
 Build libmpv once, and again whenever mpv changes:
 
     ./build-mpv.sh

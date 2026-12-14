@@ -217,6 +217,8 @@ pub const Play = struct {
     streams: []const Stream = &.{},
     /// The subtitles to start with instead of choosing by language.
     subtitle: ?SubtitleChoice = null,
+    /// Frames per second of the video, if Jellyfin knows them.
+    fps: ?f64 = null,
     /// Started from another device, by this user (empty if unknown).
     started_by: ?[]const u8 = null,
     /// The show or the film, and below it season, episode and title, or the year.
@@ -302,6 +304,8 @@ const Details = struct {
             IsForced: ?bool = null,
             IsExternal: ?bool = null,
             IsTextSubtitleStream: ?bool = null,
+            RealFrameRate: ?f64 = null,
+            AverageFrameRate: ?f64 = null,
         } = null,
     } = null,
 };
@@ -700,6 +704,11 @@ pub const Client = struct {
         const sources = details.MediaSources orelse &.{};
         const source_id = if (sources.len > 0) sources[0].Id orelse details.Id else details.Id;
         result.source = source_id;
+        if (sources.len > 0) for (sources[0].MediaStreams orelse &.{}) |stream| {
+            if (!std.mem.eql(u8, stream.Type, "Video")) continue;
+            result.fps = stream.RealFrameRate orelse stream.AverageFrameRate;
+            break;
+        };
         if (details.Trickplay) |all| result.trickplay = trickplayOf(all, source_id);
         var chapters: std.ArrayList(Chapter) = .empty;
         for (details.Chapters orelse &.{}) |chapter| try chapters.append(a, .{
