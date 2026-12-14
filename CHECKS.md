@@ -89,7 +89,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] After 5 minutes paused, or on the start page, the picture dims; the next key of the remote only brings
       it back (a paused video stays paused).
 
-## Previous and next (4ee9f92, ebc9b09)
+## Previous and next (4ee9f92, 9f947bb)
 
 - [ ] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
       chapter), and after the last / before the first one to the next / previous episode.
