@@ -145,6 +145,24 @@ pub fn handle(io: std.Io, mpv: ?*c.mpv_handle, action: Action) bool {
     return true;
 }
 
+/// Sets the volume or mute from another device; null keeps it, `toggle`
+/// switches muting. Shows the indicator like the keys.
+pub fn set(io: std.Io, mpv: *c.mpv_handle, value: ?f64, mute: ?bool, toggle: bool) void {
+    changed = true;
+    if (system) {
+        if (value) |v| level = std.math.clamp(@round(v), 0, 100);
+        if (mute) |m| muted = m;
+        if (toggle) muted = !muted;
+        apply(io);
+    } else {
+        var buf: [16]u8 = undefined;
+        if (value) |v| run(mpv, &.{ "set", "volume", (std.fmt.bufPrintZ(&buf, "{d:.0}", .{std.math.clamp(v, 0, 100)}) catch return).ptr, null });
+        if (mute) |m| run(mpv, &.{ "set", "mute", if (m) "yes" else "no", null });
+        if (toggle) run(mpv, &.{ "cycle", "mute", null });
+    }
+    hide_at = c.SDL_GetTicks() + visible_ms;
+}
+
 /// mpv's volume, while it is the one used.
 pub fn fromMpv(volume: ?f64, mute: ?bool) void {
     if (system) return;

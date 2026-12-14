@@ -185,6 +185,14 @@ pub fn has(kind: Kind, id: i64) bool {
     return false;
 }
 
+/// mpv's id of the track that plays, if one does.
+pub fn selected(kind: Kind) ?i64 {
+    for (lists.getPtr(kind).slice()) |track| {
+        if (track.selected) return track.id;
+    }
+    return null;
+}
+
 pub fn idAt(kind: Kind, index: usize) i64 {
     return lists.get(kind).items[index].id;
 }

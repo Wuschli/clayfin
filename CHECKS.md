@@ -68,6 +68,14 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       film with chapters: gaps in the bar, the chapter's name under the time, and Up/Down while the
       preview shows jump between chapters. A video without trickplay images shows only the time.
 
+- [ ] Control from the phone: in the Jellyfin app on the phone, "Play on" lists Clayfin (the host name
+      `media-pc`); playing a film there starts it on the TV with "Started by … on another device" at the top.
+      Pause, seek, next episode, stop and the volume slider on the phone act on the TV, and the phone shows
+      the position, the pause and the audio and subtitle tracks that play. Choosing another audio or subtitle
+      track on the phone changes it on the TV. `journalctl _UID=1001` shows `remote: other devices can control
+      Clayfin` after the start and `remote: …` for every command. After restarting the Jellyfin server,
+      Clayfin is controllable again within a minute (`remote: connected again`).
+
 ## Known problem
 
 - [ ] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service

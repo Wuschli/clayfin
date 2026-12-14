@@ -52,7 +52,8 @@ Options: `--config FILE` (default `config.yml`), `--keys FILE`, `--apps FILE` (d
 Clayfin starts from `profile=fast`; `vo` is fixed.
 
 Start page: My Media, Continue Watching, Next Up and Recently Added per library. Arrows select, Enter opens.
-Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop and at the end.
+Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop and at the end,
+and at once after a seek, a pause or a change of track or volume.
 
 In "Recently Added", Enter on a show starts its first episode that was not watched yet.
 The menu key, or holding Enter (`hold Return` in `keys.yml`), opens a menu for the selected video or show: play from the beginning,
@@ -94,6 +95,16 @@ I (or `--stats`) shows frame rate statistics and logs them every second.
 The note button opens the audio menu, the CC button the subtitle menu.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
 Controller: D-pad, A, B, X (search), Y (menu), Start (quit).
+
+Other Jellyfin apps can control Clayfin, like a Chromecast: on a phone, "Play on" → Clayfin (the host
+name), then play, pause, seek, skip episodes, change the volume and the audio and subtitle tracks there.
+Clayfin starts what the phone chooses, also over a video that plays, and shows "Started by … on another
+device" for a few seconds. Audio and subtitle tracks chosen on the phone win over the languages in the
+config. The remote control page of the apps (arrows, OK, back, menu) works like the keys, and messages
+sent from the dashboard appear at the top of the screen. A list of several videos starts at the chosen one;
+episodes then continue as usual, but "play next" and "play last" are left out, as Clayfin has no queue.
+This needs nothing on the server: Clayfin keeps a websocket to it (`/socket`) and connects again when it
+was lost. While an app runs, Clayfin is not there to be controlled.
 
 Other programs, such as YouTube in a browser, are listed in `apps.yml` as `Name: command` and appear
 in a row of their own on the start page, after Next Up. A picture for the tile is set with the longer form

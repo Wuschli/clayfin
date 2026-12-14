@@ -20,6 +20,7 @@ const apps = @import("apps.zig");
 const keyproxy = @import("keyproxy.zig");
 const volume_overlay = @import("overlay.zig");
 const seek = @import("seek.zig");
+const remote = @import("remote.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -74,6 +75,16 @@ var answered_series_len: usize = 0;
 var answer_audio: Answer = .{};
 var answer_sub: Answer = .{};
 var wake_event: u32 = 0;
+/// Another device asked for this video while one was playing: it starts when
+/// that one has ended.
+var remote_queued: ?remote.Command.Play = null;
+/// Reports the position at once, e.g. after a seek.
+var report_soon = false;
+/// A line at the top of the screen, e.g. a message from another device.
+var notice_buf: [256]u8 = undefined;
+var notice_len: usize = 0;
+/// When it disappears, in SDL ticks. 0: not visible.
+var notice_until: u64 = 0;
 
 fn check(ok: bool) !void {
     if (!ok) {
@@ -208,6 +219,7 @@ fn skipSegment(mpv: *c.mpv_handle) void {
 fn seekTo(mpv: *c.mpv_handle, seconds: f64) void {
     // Shown at once, before mpv gets there.
     position = seconds;
+    report_soon = true;
     var buf: [32]u8 = undefined;
     command(mpv, &.{ "seek", std.fmt.bufPrintZ(&buf, "{d:.3}", .{seconds}) catch return, "absolute" });
 }
@@ -451,6 +463,14 @@ fn chooseAudio(mpv: *c.mpv_handle) void {
 fn chooseSubtitles(mpv: *c.mpv_handle) void {
     if (choosing != .wait_subtitles or subs_pending > 0) return;
     refreshTracks(mpv);
+    // Chosen on the device that started it.
+    if (playing.?.subtitle) |choice| switch (choice) {
+        .off => return finishChoice(mpv),
+        .track => |id| if (tracks.has(.sub, id)) {
+            setTrack(mpv, .sub, id);
+            return finishChoice(mpv);
+        } else std.log.warn("mpv: no subtitle track {d}, choosing by language", .{id}),
+    };
     const audio_lang = if (audio_id) |id| tracks.languageOf(.audio, id) else tracks.audioLanguage();
     var buf: [config.max_languages + 1][]const u8 = undefined;
     const wanted = wantedWith(&buf, settings.subtitlesFor(audio_lang), &answer_sub);
@@ -479,6 +499,102 @@ fn finishChoice(mpv: *c.mpv_handle) void {
         paused_for_choice = false;
         command(mpv, &.{ "set", "pause", "no" });
     }
+}
+
+fn showNotice(message: []const u8, ms: u32) void {
+    const t = remote.Text(256).init(message);
+    notice_buf = t.buf;
+    notice_len = t.len;
+    notice_until = c.SDL_GetTicks() + ms;
+}
+
+/// Centred at the top, above everything else.
+fn layoutNotice(s: f32) void {
+    if (notice_until == 0) return;
+    var panel = ui.box(0, 48 * s, ui.panel, 24 * s);
+    panel.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
+    const p: u16 = @intFromFloat(24 * s);
+    panel.layout.padding = .{ .left = p, .right = p, .top = 0, .bottom = 0 };
+    panel.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+    panel.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
+    panel.floating.attachPoints = .{ .element = c.CLAY_ATTACH_POINT_CENTER_TOP, .parent = c.CLAY_ATTACH_POINT_CENTER_TOP };
+    panel.floating.offset = .{ .x = 0, .y = 24 * s };
+    panel.floating.zIndex = 10;
+    ui.open(panel);
+    ui.text(notice_buf[0..notice_len], 20 * s, ui.white);
+    ui.close();
+}
+
+fn actionOf(key: remote.Key) Action {
+    return switch (key) {
+        .up => .up,
+        .down => .down,
+        .left => .left,
+        .right => .right,
+        .select => .select,
+        .back => .back,
+        .menu => .menu,
+        .volume_up => .volume_up,
+        .volume_down => .volume_down,
+    };
+}
+
+/// Carries out a command of another device. Returns true if the screen has
+/// to be redrawn.
+fn obey(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, order: remote.Command, running: *bool) !bool {
+    switch (order) {
+        .play => |wanted| if (idle) browser.playRemote(wanted) else {
+            remote_queued = wanted;
+            queued = null;
+            seek.cancel();
+            command(mpv, &.{"stop"});
+        },
+        .key => |key| return perform(mpv, window, browser, actionOf(key), running),
+        .volume => |v| volume.set(browser.io, mpv, v, null, false),
+        .mute => |m| volume.set(browser.io, mpv, null, m, m == null),
+        .message => |m| showNotice(m.slice(), m.ms),
+        else => {
+            if (idle) return false;
+            const video = playing orelse return false;
+            switch (order) {
+                .pause => command(mpv, &.{ "set", "pause", "yes" }),
+                .unpause => command(mpv, &.{ "set", "pause", "no" }),
+                .play_pause => command(mpv, &.{ "cycle", "pause" }),
+                .stop => {
+                    seek.cancel();
+                    command(mpv, &.{"stop"});
+                },
+                .seek => |ticks| {
+                    seek.cancel();
+                    seekTo(mpv, @as(f64, @floatFromInt(@max(ticks, 0))) / jellyfin.ticks_per_second);
+                },
+                .next => skip(mpv, .next),
+                .previous => skip(mpv, .previous),
+                .audio => |index| if (video.mpvTrack(.audio, index)) |id| {
+                    setTrack(mpv, .audio, id);
+                    audio_id = id;
+                },
+                .subtitle => |index| if (index < 0) setTrack(mpv, .sub, null) else if (video.mpvTrack(.sub, index)) |id| setTrack(mpv, .sub, id),
+                .play, .key, .volume, .mute, .message => unreachable,
+            }
+            // Shows on the screen what happened.
+            _ = showOverlay();
+        },
+    }
+    return true;
+}
+
+/// For the reports: Jellyfin's indices of the tracks that play, and the volume.
+fn reportDetails() @import("reporter.zig").Details {
+    const video = playing orelse return .{};
+    const aid = tracks.selected(.audio);
+    const sid = tracks.selected(.sub);
+    return .{
+        .audio = if (aid) |id| video.streamIndex(.audio, id) orelse -1 else -1,
+        .subtitle = if (sid) |id| video.streamIndex(.sub, id) orelse -1 else -1,
+        .volume = @intFromFloat(std.math.clamp(@round(volume.level), 0, 100)),
+        .muted = volume.muted,
+    };
 }
 
 fn toggleFullscreen(window: *c.SDL_Window) void {
@@ -654,6 +770,7 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
 fn finishLayout(w: f32, h: f32) c.Clay_RenderCommandArray {
     if (!idle) stats.layout(h / 720);
     volume.layout(w, h / 720);
+    layoutNotice(h / 720);
     return c.Clay_EndLayout();
 }
 
@@ -899,6 +1016,10 @@ pub fn main(init: std.process.Init) !u8 {
     defer browser.deinit();
     defer if (playing) |*video| video.deinit();
     browser.load(.home);
+    // Commands of other devices, e.g. "Play on" in the Jellyfin app of a phone.
+    var control: remote.Remote = .{ .io = init.io, .gpa = gpa, .client = &client, .wake = wake };
+    control.start();
+    defer control.stop();
 
     var dirty = true;
     var new_frame = false; // the next redraw shows a new video frame
@@ -912,6 +1033,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         if (held) |hold| deadline = @min(deadline, hold.at);
         if (seek.target != null) deadline = @min(deadline, seek.send_at);
+        if (notice_until != 0) deadline = @min(deadline, notice_until);
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
         else if (deadline != std.math.maxInt(u64))
@@ -1013,12 +1135,16 @@ pub fn main(init: std.process.Init) !u8 {
                 }
                 const was_idle = idle;
                 if (pollMpv(mpv, &browser) and (overlay or idle or volume.hide_at != 0)) dirty = true;
-                if (!was_idle) reporter.update(if (finished and duration > 0) duration else position, paused);
+                if (!was_idle) reporter.update(if (finished and duration > 0) duration else position, paused, reportDetails());
                 checkOffers();
                 if (!was_idle and idle) {
                     reporter.stop();
-                    if (queued) |item| browser.playNext(item) else browser.playbackEnded();
+                    if (queued) |item| browser.playNext(item) else if (remote_queued) |wanted| browser.playRemote(wanted) else browser.playbackEnded();
                     queued = null;
+                    remote_queued = null;
+                }
+                while (control.take()) |order| {
+                    if (try obey(mpv, window, &browser, order, &running)) dirty = true;
                 }
                 if (browser.poll()) {
                     dirty = true;
@@ -1061,7 +1187,11 @@ pub fn main(init: std.process.Init) !u8 {
                     _ = c.mpv_set_property_string(mpv, "aid", if (video.audio) |id| try std.fmt.bufPrintZ(&aid, "{d}", .{id}) else "auto");
                     command(mpv, &.{ "loadfile", try client.streamUrl(&url, video.id) });
                     command(mpv, &.{ "set", "pause", "no" });
-                    reporter.start(video.id, video.ticks);
+                    reporter.start(video.id, video.source, video.ticks);
+                    if (video.started_by) |name| {
+                        var buf: [128]u8 = undefined;
+                        showNotice(if (name.len > 0) std.fmt.bufPrint(&buf, "Started by {s} on another device", .{name}) catch "Started on another device" else "Started on another device", 4000);
+                    }
                     finished = false;
                     if (video.series) |series| hidden.remove(init.io, series);
                     idle = false;
@@ -1106,6 +1236,14 @@ pub fn main(init: std.process.Init) !u8 {
         const cursor = mouse.enabled and (idle or mouse.active);
         if (cursor != c.SDL_CursorVisible()) {
             _ = if (cursor) c.SDL_ShowCursor() else c.SDL_HideCursor();
+        }
+        if (report_soon) {
+            report_soon = false;
+            if (!idle) reporter.nudge();
+        }
+        if (notice_until != 0 and c.SDL_GetTicks() >= notice_until) {
+            notice_until = 0;
+            dirty = true;
         }
         if (volume.expired()) {
             volume.save(init.io);

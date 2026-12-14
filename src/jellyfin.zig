@@ -200,10 +200,49 @@ pub const Play = struct {
     trickplay: ?Trickplay = null,
     /// In order.
     chapters: []const Chapter = &.{},
+    /// The media source that is streamed, for the reports.
+    source: []const u8 = "",
+    /// The audio and subtitle streams Jellyfin knows, with mpv's track ids.
+    streams: []const Stream = &.{},
+    /// The subtitles to start with instead of choosing by language.
+    subtitle: ?SubtitleChoice = null,
+    /// Started from another device, by this user (empty if unknown).
+    started_by: ?[]const u8 = null,
+
+    pub const Stream = struct { kind: StreamKind, index: i64, mpv: i64 };
+    pub const SubtitleChoice = union(enum) { off, track: i64 };
+
+    /// mpv's id of the stream with Jellyfin's `index`, if it is of `kind`.
+    pub fn mpvTrack(self: *const Play, kind: StreamKind, index: i64) ?i64 {
+        for (self.streams) |stream| {
+            if (stream.kind == kind and stream.index == index) return stream.mpv;
+        }
+        return null;
+    }
+
+    /// Jellyfin's index of mpv's track `id`.
+    pub fn streamIndex(self: *const Play, kind: StreamKind, id: i64) ?i64 {
+        for (self.streams) |stream| {
+            if (stream.kind == kind and stream.mpv == id) return stream.index;
+        }
+        return null;
+    }
 
     pub fn deinit(self: *Play) void {
         self.arena.deinit();
     }
+};
+
+pub const StreamKind = enum { audio, sub };
+
+/// What another device asked to play ("Play on" in the Jellyfin apps). Jellyfin's
+/// stream indices; a subtitle index of -1 means none. Without `ticks` it resumes.
+pub const RemotePlay = struct {
+    id: []const u8,
+    ticks: ?i64 = null,
+    audio: ?i64 = null,
+    subtitle: ?i64 = null,
+    user: []const u8 = "",
 };
 
 /// An audio track of the file, as the server knows it before playback.
@@ -312,6 +351,78 @@ pub const Client = struct {
     pub fn playFirst(self: *Client, item: Item) !Play {
         try self.reported.wait(self.http.io);
         return self.withSession(Play, fetchFirst, item);
+    }
+
+    /// What another device asked for. A series or season starts as `playFirst`.
+    pub fn playRemote(self: *Client, wanted: RemotePlay) !Play {
+        try self.reported.wait(self.http.io);
+        return self.withSession(Play, fetchRemote, wanted);
+    }
+
+    fn fetchRemote(self: *Client, session: Session, wanted: RemotePlay) !Play {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const item = try self.request(a, Item, session, try std.fmt.allocPrint(a, "/Items/{s}?userId={s}", .{ wanted.id, session.user_id }), null);
+        const show = item.is("Series") or item.is("Season");
+        if (!show and (item.folder() or !item.usable())) return error.NotPlayable;
+        var result = try if (show) self.fetchFirst(session, item) else self.fetchPlay(session, item);
+        errdefer result.deinit();
+        if (!show) if (wanted.ticks) |ticks| {
+            result.ticks = @max(ticks, 0);
+        };
+        // The indices are of the requested video, so not for a show.
+        if (!show) if (wanted.audio) |index| {
+            result.audio = result.mpvTrack(.audio, index);
+        };
+        if (!show) if (wanted.subtitle) |index| {
+            result.subtitle = if (index < 0) .off else if (result.mpvTrack(.sub, index)) |id| .{ .track = id } else null;
+        };
+        const User = struct { Name: []const u8 = "" };
+        const user = if (wanted.user.len == 0) User{} else self.request(a, User, session, try std.fmt.allocPrint(a, "/Users/{s}", .{wanted.user}), null) catch |err| switch (err) {
+            error.Canceled => return err,
+            else => User{},
+        };
+        result.started_by = try result.arena.allocator().dupe(u8, user.Name);
+        return result;
+    }
+
+    /// The commands another device may send through the websocket. Names
+    /// of Jellyfin's `GeneralCommandType`: an unknown one fails the request.
+    const supported_commands = [_][]const u8{
+        "MoveUp",     "MoveDown",            "MoveLeft",               "MoveRight",
+        "Select",     "Back",                "ToggleContextMenu",      "VolumeUp",
+        "VolumeDown", "Mute",                "Unmute",                 "ToggleMute",
+        "SetVolume",  "SetAudioStreamIndex", "SetSubtitleStreamIndex", "DisplayMessage",
+        "Play",       "PlayState",
+    };
+
+    /// Tells the server that other devices can control Clayfin.
+    pub fn reportCapabilities(self: *Client) !void {
+        return self.withSession(void, sendCapabilities, {});
+    }
+
+    fn sendCapabilities(self: *Client, session: Session, _: void) !void {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const body = try std.json.Stringify.valueAlloc(a, .{
+            .PlayableMediaTypes = [_][]const u8{"Video"},
+            .SupportedCommands = supported_commands,
+            .SupportsMediaControl = true,
+            .SupportsPersistentIdentifier = true,
+        }, .{});
+        _ = try self.send(a, session, "/Sessions/Capabilities/Full", body);
+    }
+
+    /// Where the websocket of the session is, and the header to log in. Null
+    /// before the login. Lives in `arena`.
+    pub fn socket(self: *Client, arena: std.mem.Allocator) !?struct { url: []const u8, auth: []const u8 } {
+        const session = try self.currentSession() orelse return null;
+        return .{
+            .url = try std.fmt.allocPrint(arena, "{s}/socket?api_key={s}&deviceId=clayfin-{s}", .{ self.config.server, session.token, self.host }),
+            .auth = try self.authorization(arena, session),
+        };
     }
 
     pub fn mediaInfo(self: *Client, item: Item) !media_info.Info {
@@ -531,12 +642,26 @@ pub const Client = struct {
         const details = try self.request(a, Details, session, path, null);
 
         var subtitles: std.ArrayList(Subtitle) = .empty;
+        var streams: std.ArrayList(Play.Stream) = .empty;
         // The first source is the one that gets streamed.
         if (details.MediaSources) |sources| if (sources.len > 0) {
             const source = sources[0];
+            // mpv numbers the tracks of the file per kind in their order, then
+            // the subtitles added from outside, in the order they are added.
+            var audio_n: i64 = 0;
+            var sub_n: i64 = 0;
+            for (source.MediaStreams orelse &.{}) |stream| {
+                if (stream.IsExternal == true) continue;
+                const kind: StreamKind = if (std.mem.eql(u8, stream.Type, "Audio")) .audio else if (std.mem.eql(u8, stream.Type, "Subtitle")) .sub else continue;
+                const n = if (kind == .audio) &audio_n else &sub_n;
+                n.* += 1;
+                try streams.append(a, .{ .kind = kind, .index = stream.Index, .mpv = n.* });
+            }
             for (source.MediaStreams orelse &.{}) |stream| {
                 if (!std.mem.eql(u8, stream.Type, "Subtitle")) continue;
                 if (stream.IsExternal != true or stream.IsTextSubtitleStream != true) continue;
+                sub_n += 1;
+                try streams.append(a, .{ .kind = .sub, .index = stream.Index, .mpv = sub_n });
                 // The server converts everything else to SRT.
                 const codec = stream.Codec orelse "";
                 const format = for ([_][]const u8{ "ass", "ssa", "vtt" }) |f| {
@@ -552,9 +677,10 @@ pub const Client = struct {
             }
         };
         const ticks = if (details.UserData) |data| data.PlaybackPositionTicks orelse 0 else 0;
-        var result: Play = .{ .arena = undefined, .id = details.Id, .ticks = ticks, .subtitles = subtitles.items };
+        var result: Play = .{ .arena = undefined, .id = details.Id, .ticks = ticks, .subtitles = subtitles.items, .streams = streams.items };
         const sources = details.MediaSources orelse &.{};
         const source_id = if (sources.len > 0) sources[0].Id orelse details.Id else details.Id;
+        result.source = source_id;
         if (details.Trickplay) |all| result.trickplay = trickplayOf(all, source_id);
         var chapters: std.ArrayList(Chapter) = .empty;
         for (details.Chapters orelse &.{}) |chapter| try chapters.append(a, .{
@@ -781,15 +907,20 @@ pub const Client = struct {
         return self.sendAs(if (body != null) .POST else .GET, arena, session, path, body);
     }
 
-    fn sendAs(self: *Client, method: std.http.Method, arena: std.mem.Allocator, session: ?Session, path: []const u8, body: ?[]const u8) ![]const u8 {
-        const url = try std.fmt.allocPrint(arena, "{s}{s}", .{ self.config.server, path });
+    fn authorization(self: *const Client, arena: std.mem.Allocator, session: ?Session) ![]const u8 {
         // The fixed DeviceId makes every start reuse the same session.
-        var auth = try std.fmt.allocPrint(
+        const auth = try std.fmt.allocPrint(
             arena,
             "MediaBrowser Client=\"clayfin\", Device=\"{s}\", DeviceId=\"clayfin-{s}\", Version=\"0.1\"",
             .{ self.host, self.host },
         );
-        if (session) |s| auth = try std.fmt.allocPrint(arena, "{s}, Token=\"{s}\"", .{ auth, s.token });
+        const s = session orelse return auth;
+        return std.fmt.allocPrint(arena, "{s}, Token=\"{s}\"", .{ auth, s.token });
+    }
+
+    fn sendAs(self: *Client, method: std.http.Method, arena: std.mem.Allocator, session: ?Session, path: []const u8, body: ?[]const u8) ![]const u8 {
+        const url = try std.fmt.allocPrint(arena, "{s}{s}", .{ self.config.server, path });
+        const auth = try self.authorization(arena, session);
 
         var reply: std.Io.Writer.Allocating = .init(arena);
         const result = try self.http.fetch(.{

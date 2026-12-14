@@ -22,7 +22,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
 - [x] Start a video with another audio track than the default, from the context menu (see below).
 - [x] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
-- [ ] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
+- [x] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
 - [ ] HDMI-CEC: switch the TV on and off with Clayfin, and its input to the box (see below).
 - [ ] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
 - [ ] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
@@ -124,6 +124,12 @@ Clayfin, then pause, seek and volume from there.
 - The reports that already go out (`/Sessions/Playing…`) show the phone what plays.
 - From an app (`deploy/session.sh`), Clayfin is not running: then nobody listens, which is fine at first.
 - On the TV, a short message which phone started it, so a video does not appear out of nowhere.
+- Done this way (`src/remote.zig`): a websocket of its own through `std.http.Client` (also https), keep-alive
+  every half of the server's timeout, reconnecting with growing pauses up to 60 s. Jellyfin's `Play` names no
+  device, only the user, so the message says "Started by NAME on another device". Stream indices of the phone
+  are mapped to mpv's track ids (`Play.streams`: tracks in the file per kind, then the external subtitles),
+  and the reports carry them back with volume and mute; pause, seek, track and volume changes are reported
+  at once. `PlayNext`/`PlayLast` (a queue) are not supported; `MediaSourceId` is ignored (first source).
 
 ## HDMI-CEC
 

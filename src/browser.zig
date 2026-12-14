@@ -17,6 +17,7 @@ const Scroll = @import("scroll.zig").Scroll;
 const notch = @import("scroll.zig").notch;
 const Action = @import("keymap.zig").Action;
 const language = @import("language.zig");
+const remote = @import("remote.zig");
 
 const RowKind = @FieldType(jellyfin.Row, "kind");
 const Level = struct { title: []const u8, listing: jellyfin.Listing, selected: usize = 0, scroll: Scroll = .{} };
@@ -31,6 +32,8 @@ const Target = union(enum) {
     info: jellyfin.Item,
     /// A video with another audio track than the languages would choose.
     audio: struct { item: jellyfin.Item, aid: i64 },
+    /// Asked for by another device.
+    remote: remote.Command.Play,
 };
 
 const Entry = enum {
@@ -254,6 +257,7 @@ pub const Browser = struct {
             .home => "Jellyfin",
             .folder, .video, .restart, .first, .info => |item| item.Name orelse "",
             .audio => |chosen| chosen.item.Name orelse "",
+            .remote => "Jellyfin",
         };
         if (target == .home) {
             self.stale = false;
@@ -285,6 +289,7 @@ pub const Browser = struct {
                 play.audio = chosen.aid;
                 break :blk .{ .video = play };
             },
+            .remote => |wanted| .{ .video = try self.client.playRemote(wanted.request()) },
         };
     }
 
@@ -469,6 +474,15 @@ pub const Browser = struct {
         if (self.search) |*search| search.stale = true;
     }
 
+    /// Starts what another device asked for, over whatever is open.
+    pub fn playRemote(self: *Browser, wanted: remote.Command.Play) void {
+        self.closeMenu();
+        if (self.info) |*info| info.deinit();
+        self.info = null;
+        self.outdate();
+        self.load(.{ .remote = wanted });
+    }
+
     /// Goes straight on to another video. `item` must live until it was taken.
     pub fn playNext(self: *Browser, item: jellyfin.Item) void {
         self.outdate();
@@ -535,6 +549,7 @@ pub const Browser = struct {
         self.say(switch (err) {
             error.LoginRejected => "Login rejected. Check username and password in the config.",
             error.QuickConnectDisabled => "Quick Connect is off. Enable it in the dashboard (General), or put a login into the config.",
+            error.NotPlayable => "This cannot be played here.",
             error.ServerRedirects => "The server redirects. Put its final address (https?) into the config.",
             error.ConnectionRefused, error.HostUnreachable, error.NetworkUnreachable, error.Timeout, error.ConnectionTimedOut, error.UnknownHostName => "Server not reachable.",
             else => std.fmt.bufPrint(&self.message_buf, "Loading failed ({t}).", .{err}) catch "Loading failed.",
