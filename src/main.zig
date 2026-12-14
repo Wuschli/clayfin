@@ -544,7 +544,10 @@ pub fn main(init: std.process.Init) !u8 {
             mouse.enabled = false;
         } else if (std.mem.eql(u8, arg, "--key-proxy")) {
             // For deploy/session.sh while an app runs, not Clayfin itself.
-            return keyproxy.run(init.io, args.next() orelse "", keymap.linuxName);
+            // `--key-proxy MAP [--no-mouse]`
+            const map = args.next() orelse "";
+            const no_mouse = if (args.next()) |a| std.mem.eql(u8, a, "--no-mouse") else false;
+            return keyproxy.run(init.io, map, !no_mouse, keymap.linuxName);
         } else if (std.mem.eql(u8, arg, "--volume-overlay")) {
             // Also for deploy/session.sh: the volume keys in an app.
             return volume_overlay.run(init.io, gpa);
@@ -849,7 +852,7 @@ pub fn main(init: std.process.Init) !u8 {
             }
         }
         if (browser.takeLaunch()) |i| {
-            if (apps.launch(init.io, i, keymap.linuxCode)) {
+            if (apps.launch(init.io, i, mouse.enabled, keymap.linuxCode)) {
                 exit_code = apps.exit_code;
                 running = false;
                 continue;

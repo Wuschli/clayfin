@@ -11,6 +11,8 @@
 # unless changed here: KEY_BACK=KEY_ESC (back inside the web app, not in the
 # browser's history), KEY_HOMEPAGE=none (it ends the app). The remote's OK is
 # KEY_SELECT, which Chrome ignores entirely.
+# "mouse: on" or "mouse: off" gives the app the mouse or not. Without it the app
+# does as Clayfin: with --tv (as on the TV) no mouse and no cursor.
 # YouTube's TV interface only shows up for a TV browser, hence the user agent.
 YouTube:
   keys: KEY_SELECT=KEY_ENTER

@@ -1,6 +1,6 @@
 //! Other programs, such as a browser for YouTube, from a file with lines
-//! `Name: command`, or `Name:` followed by indented `command:`, `image:` and
-//! `keys:`. Clayfin does not start them itself: it hands the command to the
+//! `Name: command`, or `Name:` followed by indented `command:`, `image:`,
+//! `keys:` and `mouse:`. Clayfin does not start them itself: it hands the command to the
 //! script around it (deploy/session.sh) and quits, so the program gets the
 //! screen and the input. The script starts Clayfin again afterwards.
 const std = @import("std");
@@ -13,6 +13,8 @@ pub const App = struct {
     /// Keys that send another key while the app runs, as
     /// "KEY_SELECT=KEY_ENTER, KEY_BACK=none", with their Linux names.
     keys: []const u8 = "",
+    /// Whether the app gets the mouse; null: as Clayfin (`--tv` is without).
+    mouse: ?bool = null,
 };
 
 /// Clayfin quits with this code when an app should run.
@@ -58,6 +60,11 @@ fn parse(arena: std.mem.Allocator, text: []const u8) ![]const App {
                 app.image = value;
             } else if (std.mem.eql(u8, key, "keys")) {
                 app.keys = value;
+            } else if (std.mem.eql(u8, key, "mouse")) {
+                app.mouse = parseSwitch(value) orelse blk: {
+                    std.log.warn("apps line {d}: mouse is on or off", .{number});
+                    break :blk null;
+                };
             } else std.log.warn("apps line {d}: unknown key", .{number});
             continue;
         }
@@ -78,6 +85,14 @@ fn parse(arena: std.mem.Allocator, text: []const u8) ![]const App {
         n += 1;
     }
     return apps.items[0..n];
+}
+
+/// on/off, also yes/no and true/false.
+fn parseSwitch(value: []const u8) ?bool {
+    const v = std.mem.trim(u8, value, " \t\"'");
+    for ([_][]const u8{ "on", "yes", "true" }) |w| if (std.ascii.eqlIgnoreCase(v, w)) return true;
+    for ([_][]const u8{ "off", "no", "false" }) |w| if (std.ascii.eqlIgnoreCase(v, w)) return false;
+    return null;
 }
 
 /// A missing file means no apps.
@@ -130,23 +145,30 @@ fn findImage(io: std.Io, arena: std.mem.Allocator, dir: []const u8, image: []con
 pub const LinuxCode = *const fn (name: []const u8) ?u32;
 
 /// Hands the command over. Afterwards Clayfin has to quit with `exit_code`.
-pub fn launch(io: std.Io, index: usize, linux_code: LinuxCode) !void {
+/// `mouse`: whether Clayfin uses the mouse, for apps that do not say.
+pub fn launch(io: std.Io, index: usize, mouse: bool, linux_code: LinuxCode) !void {
     const path = handover orelse return error.NoHandover;
     if (index >= list.len) return error.NoSuchApp;
     var buf: [8192]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
-    try handoverText(&w, list[index], linux_code);
+    try handoverText(&w, list[index], mouse, linux_code);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = w.buffered() });
 }
 
-/// The command, and if the app remaps keys a second line of "code=code"
-/// pairs, for the key proxy (keyproxy.zig); 0 is no key. The script only
-/// knows codes: Linux's key names are in a header it may not have.
-fn handoverText(w: *std.Io.Writer, app: App, linux_code: LinuxCode) !void {
+/// Three lines: the command; the keys the app remaps as "code=code" pairs,
+/// for the key proxy (keyproxy.zig), 0 is no key; "mouse on" or "mouse off".
+/// The script only knows codes: Linux's key names are in a header it may not
+/// have.
+fn handoverText(w: *std.Io.Writer, app: App, mouse: bool, linux_code: LinuxCode) !void {
     try w.writeAll(app.command);
+    try w.writeByte('\n');
+    try writeKeys(w, app, linux_code);
+    try w.print("\nmouse {s}\n", .{if (app.mouse orelse mouse) "on" else "off"});
+}
+
+fn writeKeys(w: *std.Io.Writer, app: App, linux_code: LinuxCode) !void {
     const list_text = std.mem.trim(u8, app.keys, " \t[]");
     if (list_text.len == 0) return;
-    try w.writeByte('\n');
     var first = true;
     var entries = std.mem.splitScalar(u8, list_text, ',');
     while (entries.next()) |raw| {
@@ -184,6 +206,7 @@ test parse {
         \\Tube:
         \\  image: tube.png
         \\  keys: KEY_SELECT=KEY_ENTER
+        \\  mouse: On
         \\  command: chrome https://tube.example/
         \\No command:
         \\  image: x.png
@@ -199,6 +222,8 @@ test parse {
     try std.testing.expectEqualStrings("tube.png", apps[2].image.?);
     try std.testing.expectEqualStrings("KEY_SELECT=KEY_ENTER", apps[2].keys);
     try std.testing.expectEqualStrings("", apps[0].keys);
+    try std.testing.expectEqual(true, apps[2].mouse);
+    try std.testing.expectEqual(null, apps[0].mouse);
 }
 
 fn testCode(name: []const u8) ?u32 {
@@ -211,14 +236,19 @@ fn testCode(name: []const u8) ?u32 {
 test handoverText {
     var buf: [256]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
-    try handoverText(&w, .{ .name = "A", .command = "cage -- x" }, testCode);
-    try std.testing.expectEqualStrings("cage -- x", w.buffered());
+    try handoverText(&w, .{ .name = "A", .command = "cage -- x" }, false, testCode);
+    try std.testing.expectEqualStrings("cage -- x\n\nmouse off\n", w.buffered());
+
+    w = .fixed(&buf);
+    try handoverText(&w, .{ .name = "A", .command = "cage -- x", .mouse = false }, true, testCode);
+    try std.testing.expectEqualStrings("cage -- x\n\nmouse off\n", w.buffered());
 
     w = .fixed(&buf);
     try handoverText(&w, .{
         .name = "A",
         .command = "cage -- x",
         .keys = "[KEY_SELECT = KEY_ENTER, KEY_NOPE=KEY_ENTER, KEY_BACK, KEY_BACK=none, KEY_SELECT=Return,]",
-    }, testCode);
-    try std.testing.expectEqualStrings("cage -- x\n353=28 158=0", w.buffered());
+        .mouse = true,
+    }, false, testCode);
+    try std.testing.expectEqualStrings("cage -- x\n353=28 158=0\nmouse on\n", w.buffered());
 }

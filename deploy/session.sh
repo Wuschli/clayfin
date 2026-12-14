@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs Clayfin, and the apps chosen in it (apps.yml): Clayfin quits with code
-# 10 and leaves the command in $CLAYFIN_LAUNCH (and on a second line the keys
-# the app remaps), then the app gets the screen.
+# 10 and leaves the command in $CLAYFIN_LAUNCH (on a second line the keys the
+# app remaps, on a third "mouse on" or "mouse off"), then the app gets the
+# screen.
 # While it runs, the keys of the section `apps` in keys.yml (from --keys, like
 # Clayfin) work: `close` ends the app and starts Clayfin again, `quit` ends the
 # app and the session, `volume_up`, `volume_down` and `mute` change the volume
@@ -68,8 +69,30 @@ load_keys() {
 
 # The keys of all keyboards, also the remote, as evtest prints them. The key
 # proxy takes them over and passes them on to the app, changed as $1 says.
+# With $2 "off" it also takes the mice, so the app gets none.
 listen() {
-    "$CLAYFIN" --key-proxy "$1"
+    local -a mouse=()
+    [[ ${2:-on} == off ]] && mouse=(--no-mouse)
+    "$CLAYFIN" --key-proxy "$1" "${mouse[@]}"
+}
+
+# A cursor theme whose cursor is invisible, for XCURSOR_PATH: the display
+# server (cage) draws its cursor as long as there is a mouse, also one the key
+# proxy took over. Prints the path.
+no_cursor() {
+    local dir=${XDG_RUNTIME_DIR:-/tmp}/clayfin-cursor
+    local cursors=$dir/default/cursors
+    if [[ ! -s $cursors/left_ptr ]]; then
+        mkdir -p "$cursors" || return 1
+        # Xcursor: header, one table entry, one image of 1x1, nominal size 24,
+        # with a transparent pixel.
+        printf 'Xcur\x10\0\0\0\0\0\x01\0\x01\0\0\0'\
+'\x02\0\xfd\xff\x18\0\0\0\x1c\0\0\0'\
+'\x24\0\0\0\x02\0\xfd\xff\x18\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\0\0'\
+'\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' >"$cursors/left_ptr" || return 1
+        ln -sf left_ptr "$cursors/default"
+    fi
+    printf '%s' "$dir"
 }
 
 act() {
@@ -174,16 +197,21 @@ alive() {
     return 1
 }
 
-# Runs command $1 with the keys $2 changed (see DEFAULT_KEYS). Returns 1 if
-# `quit` ended it.
+# Runs command $1 with the keys $2 changed (see DEFAULT_KEYS), and with the
+# mouse if $3 is not "off". Returns 1 if `quit` ended it.
 run_app() {
-    local app watcher
+    local app watcher mouse=${3:-on} cursor=
     rm -f "$QUIT"
-    echo "session: starting $1${2:+ (keys $2)}"
-    setsid bash -c "$1" &
+    echo "session: starting $1${2:+ (keys $2)} (mouse $mouse)"
+    [[ $mouse == off ]] && cursor=$(no_cursor)
+    if [[ -n $cursor ]]; then
+        XCURSOR_PATH=$cursor setsid bash -c "$1" &
+    else
+        setsid bash -c "$1" &
+    fi
     app=$!
     # The app's display server picks up the proxy's keyboards when they appear.
-    setsid "$0" --watch "$app" "$KEYS" "$DEFAULT_KEYS ${2:-}" &
+    setsid "$0" --watch "$app" "$KEYS" "$DEFAULT_KEYS ${2:-}" "$mouse" &
     watcher=$!
     wait "$app"
     echo "session: app ended ($?)"
@@ -198,7 +226,7 @@ run_app() {
 if [[ ${1:-} == --watch ]]; then
     trap '' PIPE # a volume overlay that ended does not end the watcher
     load_keys "$3"
-    listen "$4" | handle_keys "$2"
+    listen "$4" "${5:-on}" | handle_keys "$2"
     exit 0
 fi
 
@@ -214,7 +242,8 @@ while true; do
     "$CLAYFIN" "$@"
     code=$?
     [[ $code == 10 && -s $CLAYFIN_LAUNCH ]] || exit "$code"
-    # The command, then the keys of the app, if it has any.
-    { IFS= read -r command; IFS= read -r app_keys; } <"$CLAYFIN_LAUNCH"
-    run_app "$command" "${app_keys:-}" || exit 0
+    # The command, the keys of the app (maybe none), and its mouse.
+    command= app_keys= app_mouse=
+    { IFS= read -r command; IFS= read -r app_keys; IFS= read -r app_mouse; } <"$CLAYFIN_LAUNCH"
+    run_app "$command" "$app_keys" "${app_mouse#mouse }" || exit 0
 done

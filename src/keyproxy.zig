@@ -7,6 +7,8 @@
 //! On stdout it writes the keys as they were pressed, in the form of evtest,
 //! for the script's key watcher. Keyboards that come back (a remote waking up)
 //! are taken over again. Without access to /dev/uinput it only reports keys.
+//! With `--no-mouse` it also takes the mice and touchpads (the remote's air
+//! mouse as well) and passes on only their keys, so the app gets no pointer.
 const std = @import("std");
 const linux = std.os.linux;
 const IOCTL = linux.IOCTL;
@@ -14,8 +16,13 @@ const IOCTL = linux.IOCTL;
 const EV_SYN = 0;
 const EV_KEY = 1;
 const EV_REL = 2;
+const EV_ABS = 3;
 const KEY_CNT = 0x300;
 const REL_CNT = 0x10;
+const REL_X = 0;
+const ABS_X = 0;
+const BTN_LEFT = 0x110;
+const BTN_TOUCH = 0x14a;
 
 const InputEvent = extern struct {
     sec: isize,
@@ -38,6 +45,7 @@ const UI_SET_EVBIT = IOCTL.IOW('U', 100, c_int);
 const UI_SET_KEYBIT = IOCTL.IOW('U', 101, c_int);
 const UI_SET_RELBIT = IOCTL.IOW('U', 102, c_int);
 const EVIOCGID = IOCTL.IOR('E', 0x02, InputId);
+const EVIOCGNAME = IOCTL.IOR('E', 0x06, [80]u8);
 const EVIOCGRAB = IOCTL.IOW('E', 0x90, c_int);
 fn EVIOCGBIT(ev: u8) u32 {
     return IOCTL.IOR('E', 0x20 + ev, [KEY_CNT / 8]u8);
@@ -67,22 +75,32 @@ pub fn parseMap(text: []const u8) Map {
 const by_id = "/dev/input/by-id";
 const max_devices = 16;
 
+/// The name of the virtual keyboards, which are not taken over themselves.
+const label = "Clayfin keys";
+
+/// Buttons and touches of mice, touchpads and touch screens, which only pass
+/// on when the app has the mouse.
+fn pointerKey(code: u16) bool {
+    return (code >= 0x110 and code < 0x118) or (code >= 0x140 and code < 0x150);
+}
+
 const Device = struct {
-    /// The name in `by_id`, to notice when it is back.
-    name: [128]u8 = undefined,
+    /// The name in /dev/input ("event5"), to notice when it is back.
+    name: [32]u8 = undefined,
     name_len: usize = 0,
     fd: i32,
     /// The virtual keyboard, or -1.
     out: i32 = -1,
 
-    fn idName(d: *const Device) []const u8 {
+    fn nodeName(d: *const Device) []const u8 {
         return d.name[0..d.name_len];
     }
 };
 
 pub const KeyName = *const fn (code: u32) ?[]const u8;
 
-pub fn run(io: std.Io, map_text: []const u8, key_name: KeyName) u8 {
+/// Without `mouse`, the app gets no pointer input.
+pub fn run(io: std.Io, map_text: []const u8, mouse: bool, key_name: KeyName) u8 {
     const map = parseMap(map_text);
     var devices: [max_devices]Device = undefined;
     var count: usize = 0;
@@ -90,8 +108,14 @@ pub fn run(io: std.Io, map_text: []const u8, key_name: KeyName) u8 {
     var stdout = std.Io.File.stdout().writer(io, &out_buf);
     var uinput_ok = true;
 
+    // A moving mouse sends hundreds of events a second: not a scan for each.
+    var next_scan: i64 = 0;
     while (true) {
-        scan(io, &devices, &count, &map, &uinput_ok);
+        const now = monotonicMs();
+        if (now >= next_scan) {
+            scan(io, &devices, &count, &map, mouse, &uinput_ok);
+            next_scan = now + 2000;
+        }
         var fds: [max_devices]linux.pollfd = undefined;
         for (devices[0..count], 0..) |d, i| fds[i] = .{ .fd = d.fd, .events = linux.POLL.IN, .revents = 0 };
         // New keyboards are looked for every two seconds.
@@ -101,8 +125,8 @@ pub fn run(io: std.Io, map_text: []const u8, key_name: KeyName) u8 {
         while (i > 0) {
             i -= 1;
             if (fds[i].revents == 0) continue;
-            if (!forward(&devices[i], &map, key_name, &stdout.interface)) {
-                std.log.info("key-proxy: {s} is gone", .{devices[i].idName()});
+            if (!forward(&devices[i], &map, mouse, key_name, &stdout.interface)) {
+                std.log.info("key-proxy: {s} is gone", .{devices[i].nodeName()});
                 close(&devices[i]);
                 count -= 1;
                 devices[i] = devices[count];
@@ -112,53 +136,113 @@ pub fn run(io: std.Io, map_text: []const u8, key_name: KeyName) u8 {
     }
 }
 
-/// Takes over keyboards not seen yet.
-fn scan(io: std.Io, devices: *[max_devices]Device, count: *usize, map: *const Map, uinput_ok: *bool) void {
-    var dir = std.Io.Dir.openDirAbsolute(io, by_id, .{ .iterate = true }) catch return;
+fn monotonicMs() i64 {
+    var ts: linux.timespec = undefined;
+    _ = linux.clock_gettime(.MONOTONIC, &ts);
+    return @as(i64, ts.sec) * 1000 + @divTrunc(ts.nsec, 1_000_000);
+}
+
+/// Takes over keyboards not seen yet, and without `mouse` also pointers.
+fn scan(io: std.Io, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool) void {
+    scanDir(io, by_id, devices, count, map, mouse, uinput_ok);
+    // Pointers are not always in by-id (a touchpad), and not always called so.
+    if (!mouse) scanDir(io, "/dev/input", devices, count, map, mouse, uinput_ok);
+}
+
+/// In `by_id` the keyboards, in /dev/input the pointers.
+fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool) void {
+    const keyboards = std.mem.eql(u8, dir_path, by_id);
+    var dir = std.Io.Dir.openDirAbsolute(io, dir_path, .{ .iterate = true }) catch return;
     defer dir.close(io);
     var it = dir.iterate();
     entries: while (it.next(io) catch null) |entry| {
-        if (!std.mem.endsWith(u8, entry.name, "-event-kbd")) continue;
-        if (entry.name.len > 127 or count.* == max_devices) continue;
+        if (count.* == max_devices) return;
+        // The device node a by-id link points to, as "event5".
+        var link_buf: [64]u8 = undefined;
+        const node = if (keyboards) blk: {
+            if (!std.mem.endsWith(u8, entry.name, "-event-kbd")) continue;
+            const target = dir.readLink(io, entry.name, &link_buf) catch continue;
+            break :blk std.fs.path.basename(link_buf[0..target]);
+        } else entry.name;
+        if (!std.mem.startsWith(u8, node, "event") or node.len > 31) continue;
         for (devices[0..count.*]) |*d| {
-            if (std.mem.eql(u8, d.idName(), entry.name)) continue :entries;
+            if (std.mem.eql(u8, d.nodeName(), node)) continue :entries;
         }
-        var path_buf: [256]u8 = undefined;
-        const path = std.fmt.bufPrintZ(&path_buf, "{s}/{s}", .{ by_id, entry.name }) catch continue;
+        var path_buf: [64]u8 = undefined;
+        const path = std.fmt.bufPrintZ(&path_buf, "/dev/input/{s}", .{node}) catch continue;
         const fd = linux.open(path, .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0);
         if (linux.errno(fd) != .SUCCESS) continue;
         var d: Device = .{ .fd = @intCast(fd) };
-        @memcpy(d.name[0..entry.name.len], entry.name);
-        d.name_len = entry.name.len;
+        @memcpy(d.name[0..node.len], node);
+        d.name_len = node.len;
+        // Pointers that are keyboards too came already from by-id.
+        if (!keyboards and (own(d.fd) or !pointer(d.fd))) {
+            _ = linux.close(d.fd);
+            continue;
+        }
         if (uinput_ok.*) {
-            d.out = mirror(d.fd, map) catch |err| blk: {
-                std.log.warn("key-proxy: no virtual keyboard ({t}), keys stay as they are", .{err});
-                uinput_ok.* = false;
-                break :blk -1;
+            d.out = mirror(d.fd, map, mouse) catch |err| switch (err) {
+                error.NothingLeft => -1,
+                else => blk: {
+                    std.log.warn("key-proxy: no virtual keyboard ({t}), keys stay as they are", .{err});
+                    uinput_ok.* = false;
+                    break :blk -1;
+                },
             };
         }
-        if (d.out >= 0 and linux.errno(linux.ioctl(d.fd, EVIOCGRAB, 1)) != .SUCCESS) {
+        // A keyboard is only taken when it can be passed on, a pointer always.
+        if ((d.out >= 0 or !keyboards) and linux.errno(linux.ioctl(d.fd, EVIOCGRAB, 1)) != .SUCCESS) {
             std.log.warn("key-proxy: {s}: cannot take it over", .{entry.name});
-            _ = linux.close(d.out);
+            if (d.out >= 0) _ = linux.close(d.out);
             d.out = -1;
         }
-        std.log.info("key-proxy: {s}{s}", .{ entry.name, if (d.out >= 0) "" else " (only watched)" });
+        std.log.info("key-proxy: {s} ({s}){s}", .{ entry.name, node, if (!keyboards) " (pointer, no mouse)" else if (d.out >= 0) "" else " (only watched)" });
         devices[count.*] = d;
         count.* += 1;
     }
 }
 
-/// A virtual keyboard with the keys and wheels of `fd`, and the keys they become.
-fn mirror(fd: i32, map: *const Map) !i32 {
+/// Whether the device is one of the proxy's virtual keyboards.
+fn own(fd: i32) bool {
+    var name: [80]u8 = @splat(0);
+    if (linux.errno(linux.ioctl(fd, EVIOCGNAME, @intFromPtr(&name))) != .SUCCESS) return false;
+    return std.mem.eql(u8, std.mem.sliceTo(&name, 0), label);
+}
+
+/// Whether the device moves a pointer: a mouse, touchpad or touch screen.
+fn pointer(fd: i32) bool {
+    var rels: [KEY_CNT / 8]u8 = @splat(0);
+    _ = linux.ioctl(fd, EVIOCGBIT(EV_REL), @intFromPtr(&rels));
+    if (rels[REL_X / 8] >> REL_X % 8 & 1 != 0) return true;
+    var abs: [KEY_CNT / 8]u8 = @splat(0);
+    _ = linux.ioctl(fd, EVIOCGBIT(EV_ABS), @intFromPtr(&abs));
+    var keys: [KEY_CNT / 8]u8 = @splat(0);
+    _ = linux.ioctl(fd, EVIOCGBIT(EV_KEY), @intFromPtr(&keys));
+    const touch = keys[BTN_TOUCH / 8] >> BTN_TOUCH % 8 & 1 != 0 or keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1 != 0;
+    return abs[ABS_X / 8] >> ABS_X % 8 & 1 != 0 and touch;
+}
+
+/// A virtual keyboard with the keys and wheels of `fd`, and the keys they
+/// become; without `mouse` no buttons or wheels of a pointer. NothingLeft if
+/// that leaves no key.
+fn mirror(fd: i32, map: *const Map, mouse: bool) !i32 {
+    var keys: [KEY_CNT / 8]u8 = @splat(0);
+    _ = linux.ioctl(fd, EVIOCGBIT(EV_KEY), @intFromPtr(&keys));
+    var rels: [KEY_CNT / 8]u8 = @splat(0);
+    if (mouse) _ = linux.ioctl(fd, EVIOCGBIT(EV_REL), @intFromPtr(&rels));
+    var any_key = false;
+    for (0..KEY_CNT) |code| {
+        if (keys[code / 8] >> @intCast(code % 8) & 1 == 0) continue;
+        if (!mouse and pointerKey(@intCast(code))) {
+            keys[code / 8] &= ~(@as(u8, 1) << @intCast(code % 8));
+        } else any_key = true;
+    }
+    if (!any_key) return error.NothingLeft;
+
     const out_rc = linux.open("/dev/uinput", .{ .ACCMODE = .WRONLY, .NONBLOCK = true, .CLOEXEC = true }, 0);
     if (linux.errno(out_rc) != .SUCCESS) return error.NoUinput;
     const out: i32 = @intCast(out_rc);
     errdefer _ = linux.close(out);
-
-    var keys: [KEY_CNT / 8]u8 = @splat(0);
-    _ = linux.ioctl(fd, EVIOCGBIT(EV_KEY), @intFromPtr(&keys));
-    var rels: [KEY_CNT / 8]u8 = @splat(0);
-    _ = linux.ioctl(fd, EVIOCGBIT(EV_REL), @intFromPtr(&rels));
 
     try check(linux.ioctl(out, UI_SET_EVBIT, EV_KEY));
     for (0..KEY_CNT) |code| {
@@ -181,7 +265,6 @@ fn mirror(fd: i32, map: *const Map) !i32 {
     };
     var id: InputId = undefined;
     if (linux.errno(linux.ioctl(fd, EVIOCGID, @intFromPtr(&id))) == .SUCCESS) setup.id = id;
-    const label = "Clayfin keys";
     @memcpy(setup.name[0..label.len], label);
     try check(linux.ioctl(out, UI_DEV_SETUP, @intFromPtr(&setup)));
     try check(linux.ioctl(out, UI_DEV_CREATE, 0));
@@ -193,7 +276,7 @@ fn check(rc: usize) !void {
 }
 
 /// Passes on what `d` has. False when it is gone.
-fn forward(d: *Device, map: *const Map, key_name: KeyName, w: *std.Io.Writer) bool {
+fn forward(d: *Device, map: *const Map, mouse: bool, key_name: KeyName, w: *std.Io.Writer) bool {
     var events: [64]InputEvent = undefined;
     while (true) {
         const r = linux.read(d.fd, @ptrCast(&events), @sizeOf(@TypeOf(events)));
@@ -205,8 +288,15 @@ fn forward(d: *Device, map: *const Map, key_name: KeyName, w: *std.Io.Writer) bo
         }
         if (r == 0) return false;
         const got = events[0 .. r / @sizeOf(InputEvent)];
+        // Whether the movement or a button of a pointer was left out.
+        var dropped = false;
         for (got) |*e| {
             if (e.type == EV_KEY) {
+                if (!mouse and pointerKey(e.code)) {
+                    e.type = 0xffff;
+                    dropped = true;
+                    continue;
+                }
                 if (e.code < KEY_CNT) {
                     if (key_name(e.code)) |name| {
                         w.print("Event: type 1 (EV_KEY), code {d} ({s}), value {d}\n", .{ e.code, name, e.value }) catch {};
@@ -215,11 +305,16 @@ fn forward(d: *Device, map: *const Map, key_name: KeyName, w: *std.Io.Writer) bo
                 }
                 // 0: the key does nothing in the app.
                 if (e.code == 0) e.type = 0xffff;
-            } else if (e.type != EV_SYN and e.type != EV_REL) {
+            } else if (e.type != EV_SYN and !(e.type == EV_REL and mouse)) {
+                dropped = dropped or e.type == EV_REL;
                 e.type = 0xffff;
             }
         }
         if (d.out < 0) continue;
+        // Of the movement of a pointer only the syncs are left.
+        var any = !dropped;
+        for (got) |e| any = any or (e.type != 0xffff and e.type != EV_SYN);
+        if (!any) continue;
         for (got) |e| {
             if (e.type == 0xffff) continue;
             _ = linux.write(d.out, @ptrCast(&e), @sizeOf(InputEvent));
@@ -238,4 +333,11 @@ test parseMap {
     try std.testing.expectEqual(14, map[158]);
     try std.testing.expectEqual(0, map[172]);
     try std.testing.expectEqual(103, map[103]);
+}
+
+test pointerKey {
+    try std.testing.expect(pointerKey(BTN_LEFT));
+    try std.testing.expect(pointerKey(BTN_TOUCH));
+    try std.testing.expect(!pointerKey(28));
+    try std.testing.expect(!pointerKey(353));
 }

@@ -13,11 +13,37 @@
       keys it has no DOM code for, also when XKB gives them another keysym). `keys: KEY_SELECT=KEY_ENTER`
       in `apps.yml`; `tv --key-proxy` passes the keys on through uinput with other codes, and replaces
       `deploy/xkb` (Back → Escape is a default of it now).
-- [ ] Mouse per app: an option in `apps.yml` that overrides Clayfin's mouse setting (`--tv` turns the
+- [x] Mouse per app: an option in `apps.yml` that overrides Clayfin's mouse setting (`--tv` turns the
       mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
       or off in an app although Clayfin uses the mouse.
+- [ ] Default audio and subtitle tracks by language, in order of preference (see below).
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
+
+## Default audio and subtitle tracks
+
+A list of languages in `config.yml`, the first one available wins:
+
+    audio: [de, en]                 # German if there is one, else English; any length
+    subtitles: [none]               # no subtitles by default
+    subtitles_for:                  # overrides by audio language
+      ja: [en]                      # Japanese audio: English subtitles
+      zh: [de, en]
+
+- Audio: the first language of the list that the video has. If none of them is there, a menu with the
+  available audio tracks opens when playback starts (language, title, codec, channels), and the choice
+  becomes the track.
+- Subtitles: the same with their own list. `none` means no subtitles; it can also stand at the end of a
+  list (`[de, none]`: German subtitles if there are any, else none). If no entry fits, the same menu with
+  the subtitle tracks plus "None".
+- `subtitles_for` picks the subtitle list by the language of the chosen audio track and replaces
+  `subtitles` for it, e.g. English subtitles for Japanese audio but none for German or English audio.
+- Language names: Jellyfin and the files use ISO 639-2 (`ger`/`deu`, `eng`, `jpn`); the config takes
+  the short codes (`de`, `en`, `ja`) and maps both forms. Tracks without a language count as unknown.
+- Forced subtitles (signs, foreign parts) may need their own rule, e.g. always shown when they match the
+  audio language.
+- A track changed by hand during playback stays as it is; to find out whether Clayfin should remember it
+  for the rest of the series.
 
 ## Starting other apps
 
