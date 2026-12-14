@@ -119,7 +119,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] Only with an AV receiver: passthrough as the README describes it (`audio-spdif`, `set-sink-formats`);
       the receiver shows "Dolby Digital", "DTS" or "TrueHD". Not tried anywhere yet.
 
-## Refresh rate of the video (this commit)
+## Refresh rate of the video (278f279)
 
 - [ ] `refresh_rate: match` in `/etc/clayfin/config.yml`. At the start, `journalctl _UID=1001` lists the
       rates the TV offers (`refresh rate: 1920×1080 at 60.000 Hz, offered: …`). A film at 23.976 fps:
