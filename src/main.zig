@@ -17,6 +17,7 @@ const hidden = @import("hidden.zig");
 const mouse = @import("mouse.zig");
 const scroll = @import("scroll.zig");
 const apps = @import("apps.zig");
+const keyproxy = @import("keyproxy.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -540,6 +541,9 @@ pub fn main(init: std.process.Init) !u8 {
             always_fullscreen = true;
         } else if (std.mem.eql(u8, arg, "--tv")) {
             mouse.enabled = false;
+        } else if (std.mem.eql(u8, arg, "--key-proxy")) {
+            // For deploy/session.sh while an app runs, not Clayfin itself.
+            return keyproxy.run(init.io, args.next() orelse "", keymap.linuxName);
         } else if (std.mem.eql(u8, arg, "--apps")) {
             apps_path = args.next() orelse return error.MissingAppsPath;
         } else if (std.mem.eql(u8, arg, "--keys")) {
@@ -841,7 +845,7 @@ pub fn main(init: std.process.Init) !u8 {
             }
         }
         if (browser.takeLaunch()) |i| {
-            if (apps.launch(init.io, i)) {
+            if (apps.launch(init.io, i, keymap.linuxCode)) {
                 exit_code = apps.exit_code;
                 running = false;
                 continue;

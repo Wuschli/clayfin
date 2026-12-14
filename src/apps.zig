@@ -1,5 +1,6 @@
 //! Other programs, such as a browser for YouTube, from a file with lines
-//! `Name: command`, or `Name:` followed by indented `command:` and `image:`. Clayfin does not start them itself: it hands the command to the
+//! `Name: command`, or `Name:` followed by indented `command:`, `image:` and
+//! `keys:`. Clayfin does not start them itself: it hands the command to the
 //! script around it (deploy/session.sh) and quits, so the program gets the
 //! screen and the input. The script starts Clayfin again afterwards.
 const std = @import("std");
@@ -9,6 +10,9 @@ pub const App = struct {
     command: []const u8 = "",
     /// A PNG, relative to the apps file.
     image: ?[]const u8 = null,
+    /// Keys that send another key while the app runs, as
+    /// "KEY_SELECT=KEY_ENTER, KEY_BACK=none", with their Linux names.
+    keys: []const u8 = "",
 };
 
 /// Clayfin quits with this code when an app should run.
@@ -52,6 +56,8 @@ fn parse(arena: std.mem.Allocator, text: []const u8) ![]const App {
                 app.command = value;
             } else if (std.mem.eql(u8, key, "image")) {
                 app.image = value;
+            } else if (std.mem.eql(u8, key, "keys")) {
+                app.keys = value;
             } else std.log.warn("apps line {d}: unknown key", .{number});
             continue;
         }
@@ -121,11 +127,49 @@ fn findImage(io: std.Io, arena: std.mem.Allocator, dir: []const u8, image: []con
     return beside;
 }
 
+pub const LinuxCode = *const fn (name: []const u8) ?u32;
+
 /// Hands the command over. Afterwards Clayfin has to quit with `exit_code`.
-pub fn launch(io: std.Io, index: usize) !void {
+pub fn launch(io: std.Io, index: usize, linux_code: LinuxCode) !void {
     const path = handover orelse return error.NoHandover;
     if (index >= list.len) return error.NoSuchApp;
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = list[index].command });
+    var buf: [8192]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try handoverText(&w, list[index], linux_code);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = w.buffered() });
+}
+
+/// The command, and if the app remaps keys a second line of "code=code"
+/// pairs, for the key proxy (keyproxy.zig); 0 is no key. The script only
+/// knows codes: Linux's key names are in a header it may not have.
+fn handoverText(w: *std.Io.Writer, app: App, linux_code: LinuxCode) !void {
+    try w.writeAll(app.command);
+    const list_text = std.mem.trim(u8, app.keys, " \t[]");
+    if (list_text.len == 0) return;
+    try w.writeByte('\n');
+    var first = true;
+    var entries = std.mem.splitScalar(u8, list_text, ',');
+    while (entries.next()) |raw| {
+        const entry = std.mem.trim(u8, raw, " \t");
+        if (entry.len == 0) continue;
+        const eq = std.mem.indexOfScalar(u8, entry, '=') orelse {
+            std.log.warn("app {s}: keys: '{s}' needs the form KEY_A=KEY_B", .{ app.name, entry });
+            continue;
+        };
+        const from_name = std.mem.trim(u8, entry[0..eq], " \t");
+        const to_name = std.mem.trim(u8, entry[eq + 1 ..], " \t");
+        const from = linux_code(from_name) orelse {
+            std.log.warn("app {s}: keys: unknown key '{s}'", .{ app.name, from_name });
+            continue;
+        };
+        const to = if (std.mem.eql(u8, to_name, "none")) 0 else linux_code(to_name) orelse {
+            std.log.warn("app {s}: keys: unknown key '{s}'", .{ app.name, to_name });
+            continue;
+        };
+        if (!first) try w.writeByte(' ');
+        first = false;
+        try w.print("{d}={d}", .{ from, to });
+    }
 }
 
 test parse {
@@ -139,6 +183,7 @@ test parse {
         \\Radio :  mpv http://radio.example:8000/
         \\Tube:
         \\  image: tube.png
+        \\  keys: KEY_SELECT=KEY_ENTER
         \\  command: chrome https://tube.example/
         \\No command:
         \\  image: x.png
@@ -152,4 +197,28 @@ test parse {
     try std.testing.expectEqualStrings("Tube", apps[2].name);
     try std.testing.expectEqualStrings("chrome https://tube.example/", apps[2].command);
     try std.testing.expectEqualStrings("tube.png", apps[2].image.?);
+    try std.testing.expectEqualStrings("KEY_SELECT=KEY_ENTER", apps[2].keys);
+    try std.testing.expectEqualStrings("", apps[0].keys);
+}
+
+fn testCode(name: []const u8) ?u32 {
+    if (std.mem.eql(u8, name, "KEY_SELECT")) return 353;
+    if (std.mem.eql(u8, name, "KEY_BACK")) return 158;
+    if (std.mem.eql(u8, name, "KEY_ENTER")) return 28;
+    return null;
+}
+
+test handoverText {
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try handoverText(&w, .{ .name = "A", .command = "cage -- x" }, testCode);
+    try std.testing.expectEqualStrings("cage -- x", w.buffered());
+
+    w = .fixed(&buf);
+    try handoverText(&w, .{
+        .name = "A",
+        .command = "cage -- x",
+        .keys = "[KEY_SELECT = KEY_ENTER, KEY_NOPE=KEY_ENTER, KEY_BACK, KEY_BACK=none, KEY_SELECT=Return,]",
+    }, testCode);
+    try std.testing.expectEqualStrings("cage -- x\n353=28 158=0", w.buffered());
 }

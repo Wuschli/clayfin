@@ -1,9 +1,0 @@
-// Extra XKB option for apps (apps.yml): the remote's Back key (KEY_BACK)
-// becomes Escape, so a browser does not go back in its history. Home
-// (KEY_HOMEPAGE) is left to deploy/session.sh, which ends the app. Used with
-// XKB_CONFIG_EXTRA_PATH=/opt/clayfin/xkb XKB_DEFAULT_OPTIONS=clayfin:back_escape
-partial modifier_keys
-xkb_symbols "back_escape" {
-    key <I166> { [ Escape ] };
-    key <I180> { [ VoidSymbol ] };
-};

@@ -1,5 +1,0 @@
-// The system rules, plus the option clayfin:back_escape (symbols/clayfin).
-! include %S/evdev
-
-! option = symbols
-  clayfin:back_escape = +clayfin(back_escape)

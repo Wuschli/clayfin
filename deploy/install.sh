@@ -9,8 +9,8 @@ install -m 755 zig-out/bin/tv deploy/power-key.sh deploy/screen-off.sh deploy/se
 # Replaces the files instead of writing into them: a running Clayfin still uses
 # the old ones and would crash.
 cp -P --remove-destination mpv-next/lib/*.so* /opt/clayfin/lib/
+# Left over from older versions; the key proxy (tv --key-proxy) replaces it.
 rm -rf /opt/clayfin/xkb
-cp -R deploy/xkb /opt/clayfin/xkb
 chown -R root:root /opt/clayfin
 
 install -d /etc/clayfin
@@ -27,3 +27,10 @@ fi
 
 install -m 644 deploy/clayfin.service deploy/clayfin-power.service /etc/systemd/system/
 systemctl daemon-reload
+
+# The key proxy for apps needs /dev/uinput.
+install -m 644 deploy/70-clayfin-uinput.rules /etc/udev/rules.d/
+echo uinput >/etc/modules-load.d/clayfin.conf
+modprobe uinput
+udevadm control --reload-rules
+udevadm trigger --name-match=uinput

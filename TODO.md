@@ -9,9 +9,10 @@
 - [ ] Volume overlay in apps: the volume keys work in apps (`deploy/session.sh`), but nothing shows the
       new volume. An indicator like Clayfin's, on top of the app (e.g. a layer-shell client, if cage
       supports it, or a notification).
-- [ ] Remap keys per app: YouTube does not react to the remote's OK button (Clayfin binds it as `Select`,
-      the browser seems to expect Enter). Like Back → Escape in `deploy/xkb`, but configurable, e.g. per
-      app in `apps.yml`. Check first with `evtest` which code the OK button sends.
+- [x] Remap keys per app: YouTube does not react to the remote's OK button (`KEY_SELECT`; Chrome drops
+      keys it has no DOM code for, also when XKB gives them another keysym). `keys: KEY_SELECT=KEY_ENTER`
+      in `apps.yml`; `tv --key-proxy` passes the keys on through uinput with other codes, and replaces
+      `deploy/xkb` (Back → Escape is a default of it now).
 - [ ] Mouse per app: an option in `apps.yml` that overrides Clayfin's mouse setting (`--tv` turns the
       mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
       or off in an app although Clayfin uses the mouse.

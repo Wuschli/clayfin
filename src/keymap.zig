@@ -104,6 +104,22 @@ const linux_keys = blk: {
     break :blk keys;
 };
 
+/// The code of a Linux key name such as `KEY_SELECT`, as evdev counts.
+pub fn linuxCode(name: []const u8) ?u32 {
+    for (linux_keys) |key| {
+        if (std.mem.eql(u8, key.name, name)) return key.code;
+    }
+    return null;
+}
+
+/// The Linux name of a key code, the first one if it has several.
+pub fn linuxName(code: u32) ?[]const u8 {
+    for (linux_keys) |key| {
+        if (key.code == code) return key.name;
+    }
+    return null;
+}
+
 /// X11 counts differently.
 fn linuxOffset() u32 {
     const driver = c.SDL_GetCurrentVideoDriver() orelse return 0;

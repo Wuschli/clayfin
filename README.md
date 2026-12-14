@@ -79,8 +79,11 @@ Clayfin cannot hand over the screen itself, so it quits for them: `deploy/sessio
 starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. While it runs, the
 section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
 Escape or Back ends the app, Power ends the app and the session, and the volume keys change the system's
-volume as in Clayfin. In the app, Back becomes Escape (`deploy/xkb`), so a browser goes back in its web app, not in
-its history.
+volume as in Clayfin. In the app, Back becomes Escape, so a browser goes back in its web app, not in
+its history, and Home reaches only the script. Further keys can send other keys per app with an indented
+`keys:`, such as `keys: KEY_SELECT=KEY_ENTER` for YouTube: Chrome ignores the remote's OK button (`KEY_SELECT`)
+entirely. For this the script runs `tv --key-proxy`, which takes over the keyboards and passes their keys on
+through virtual keyboards (`/dev/uinput`, made usable for the group `input` by `deploy/70-clayfin-uinput.rules`).
 Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.
 On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose apps open as windows.
 
