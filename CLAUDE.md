@@ -1,15 +1,27 @@
 # Testing
 
 Test against a throwaway Jellyfin on this machine, never against the user's server (192.168.1.10) or on media-pc.
-Everything lives in the session's scratchpad, not in the repo.
+The test instance and the harness live in `~/.local/share/clayfin-test` (kept between sessions, see below);
+everything else of a session lives in its scratchpad. Nothing of it goes into the repo.
 
 ## Throwaway Jellyfin
 
-Same version as the user's server:
+One test instance is kept and reused, not thrown away after each test. Same version as the user's server.
+Created once, in `~/.local/share/clayfin-test`:
 
     podman run -d --name clayfin-test -p 127.0.0.1:18200:8096 \
       -v $PWD/jf/config:/config:Z -v $PWD/jf/cache:/cache:Z -v $PWD/jf/media:/media:ro,Z \
       docker.io/jellyfin/jellyfin:10.11.11
+
+- Before a test: `podman start clayfin-test` if it is stopped; create it only if it does not exist.
+  Afterwards leave container, image and data in place; `podman stop clayfin-test` is enough.
+- New test videos are added to `jf/media` with a `/Library/Refresh`; existing ones are reused. A test
+  that needs a certain state (played, positions) sets it itself and does not rely on earlier tests.
+- The harness (`shim.c`/`shim.so`, `jf.py`, `run.sh`, the media scripts) lives in the same directory.
+- Size: check `du -sh ~/.local/share/clayfin-test` after adding media or trickplay images. Above 2 GB,
+  tell the user and let them decide what to delete; do not delete it on your own.
+- Only when the user asks: `podman rm -f clayfin-test`, `podman rmi docker.io/jellyfin/jellyfin:10.11.11`
+  and the directory.
 
 - `jf/media` holds short test videos made with ffmpeg: `shows/Alpha Show/Season 01/Alpha Show S01E01.mkv`
   and so on (also a season 00 with a special), and `movies/<Name> (<Year>)/<Name> (<Year>).mkv`, some with
@@ -19,7 +31,6 @@ Same version as the user's server:
   (`tvshows`, `movies`) and `/Library/Refresh`. It also sets played state and positions for a test
   (`/UserItems/{id}/UserData`) and prints them afterwards to check what Clayfin changed.
 - Clayfin gets its own config with `server: http://localhost:18200` and that user.
-- Afterwards: `podman rm -f clayfin-test` and `podman rmi docker.io/jellyfin/jellyfin:10.11.11`.
 
 For cases a real server cannot produce easily (lost server, many libraries, long rows) a tiny Python
 mock server on 127.0.0.1 answers the few endpoints Clayfin uses.
