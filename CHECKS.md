@@ -1,0 +1,48 @@
+# Open checks on the TV
+
+Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off once it was seen working
+there, and remove it when the whole section is done. State of media-pc on 2026-12-14, 15:30: checkout at
+3b59464, built and installed at 15:00.
+
+## Before testing
+
+- [ ] SDL with X11, for the volume overlay: the installed `/opt/clayfin/lib/libSDL3.so` was built without it.
+      `./build-sdl.sh`, then build and `sudo deploy/install.sh` as usual.
+- [ ] `/etc/clayfin/apps.yml`: YouTube needs the indented line `keys: KEY_SELECT=KEY_ENTER` (as in the
+      repo's `apps.yml`), otherwise the remote's OK does nothing in YouTube. `install.sh` keeps the file.
+- [ ] Orphaned `cage` processes from the old `tv-kiosk.service` (Dec 12) still run; end them or reboot.
+
+## Volume (52bbcae, abf0608)
+
+- [ ] The remote's volume keys arrive (on `event6`, see `evtest`) and change the volume in Clayfin.
+- [ ] PipeWire's default output is the HDMI output that mpv uses, so the keys change what is heard.
+- [ ] An app starts at the volume last set in Clayfin, and Clayfin at the one last set in an app.
+- [ ] In an app, the volume keys show Clayfin's indicator in the top right corner for 1.5 s (not in the top
+      left: cage 0.2 places such windows there, the overlay works around it).
+- [ ] YouTube still reacts to the arrows and OK after the indicator was shown (the overlay must not take
+      the keyboard).
+- [ ] The first volume key in an app shows the indicator without a long delay (Xwayland starts then).
+
+## Keys in apps (ac686e1)
+
+- [ ] OK selects in YouTube (`KEY_SELECT` → `KEY_ENTER` through `tv --key-proxy`).
+- [ ] Back goes back inside YouTube (→ Escape), not in Chrome's history.
+- [ ] A long press of Back (`KEY_HOMEPAGE`) ends the app and Clayfin comes back.
+- [ ] Power ends the app and the session.
+- [ ] After a remote that slept wakes up, its keys still reach the app (the proxy takes it over again).
+
+## Mouse per app (3b59464)
+
+- [ ] With `--tv` and without `mouse:` in `apps.yml`, YouTube shows no cursor and the mouse does nothing.
+- [ ] `mouse: on` for an app gives it mouse and cursor.
+
+## Not yet on media-pc
+
+- [ ] Default audio and subtitle tracks by language (2d20fda): `git pull`, build, install, then a video
+      with several audio tracks starts in the first language of `audio:` in `config.yml`.
+
+## Known problem
+
+- [ ] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service
+      inactive, but DP-1 still `enabled` and `dpms=On`, although `ExecStopPost` ran `tv-hdmi-power.sh off`.
+      Suspected: systemd resets the TTY afterwards, which unblanks the console. Needs `sudo` to test.

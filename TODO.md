@@ -1,5 +1,7 @@
 # Next steps
 
+What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
+
 - [x] Buttons to skip the intro and the outro
 - [x] Option to start the next episode while the outro is running
 - [x] Interface to start other apps, e.g. YouTube in Chrome inside cage
