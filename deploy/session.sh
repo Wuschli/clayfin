@@ -246,4 +246,6 @@ while true; do
     command= app_keys= app_mouse=
     { IFS= read -r command; IFS= read -r app_keys; IFS= read -r app_mouse; } <"$CLAYFIN_LAUNCH"
     run_app "$command" "$app_keys" "${app_mouse#mouse }" || exit 0
+    # Clayfin then does not wake the TV again (tv_mac).
+    export CLAYFIN_AFTER_APP=1
 done

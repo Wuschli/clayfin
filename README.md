@@ -31,6 +31,15 @@ key only brings it back. Another time, or `off`:
 
     dim_after: 10            # minutes
 
+Wake-on-LAN, for a server that sleeps and a TV that is switched on over the network:
+
+    server_mac: aa:bb:cc:dd:ee:ff    # if the server does not answer, wake it and wait (up to 3 min)
+    tv_mac: 11:22:33:44:55:66        # woken when Clayfin starts (not again after an app)
+
+The packet goes as a broadcast to port 9 and 7 of the local network. The machines must allow it: Wake-on-LAN
+in the server's BIOS and network card (`ethtool -s eth0 wol g`), on the TV often "Turn on via LAN/Wi-Fi" or
+"Quick Start", ideally wired. Switching the TV off over the network is not supported.
+
 Build libmpv once, and again whenever mpv changes:
 
     ./build-mpv.sh

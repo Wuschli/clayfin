@@ -21,6 +21,7 @@ const keyproxy = @import("keyproxy.zig");
 const volume_overlay = @import("overlay.zig");
 const seek = @import("seek.zig");
 const remote = @import("remote.zig");
+const wol = @import("wol.zig");
 const pause = @import("pause.zig");
 const Action = keymap.Action;
 
@@ -971,6 +972,8 @@ pub fn main(init: std.process.Init) !u8 {
     }
     settings = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
     pause.dim_after_ms = @as(u64, settings.dim_after) * std.time.ms_per_min;
+    // Not when coming back from an app: the TV is on then, or was switched off on purpose.
+    if (settings.tv_mac) |mac| if (init.environ_map.get("CLAYFIN_AFTER_APP") == null) wol.send(mac, "TV");
 
     // DRM vs. window is only a choice of SDL video driver.
     if (drm) {

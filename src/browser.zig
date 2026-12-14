@@ -21,6 +21,7 @@ const notch = @import("scroll.zig").notch;
 const Action = @import("keymap.zig").Action;
 const language = @import("language.zig");
 const remote = @import("remote.zig");
+const wol = @import("wol.zig");
 
 const RowKind = @FieldType(jellyfin.Row, "kind");
 const Level = struct { title: []const u8, listing: jellyfin.Listing, selected: usize = 0, scroll: Scroll = .{} };
@@ -210,6 +211,10 @@ pub const Browser = struct {
     search: ?Search = null,
     loading: ?std.Io.Future(anyerror!Result) = null,
     loaded: std.atomic.Value(bool) = .init(false),
+    /// The server did not answer the load, and Wake-on-LAN is waking it.
+    waking: std.atomic.Value(bool) = .init(false),
+    /// What the page shows of `waking`.
+    waking_shown: bool = false,
     /// The load only refreshes the visible start page.
     silent: bool = false,
     loading_title: []const u8 = "",
@@ -267,16 +272,18 @@ pub const Browser = struct {
             self.images.retry();
         }
         self.loaded.store(false, .release);
-        self.loading = self.io.concurrent(work, .{ self, target }) catch |err| return self.fail(err);
+        self.waking.store(false, .release);
+        self.loading = self.io.concurrent(work, .{ self, target, self.silent }) catch |err| return self.fail(err);
     }
 
-    fn work(self: *Browser, target: Target) anyerror!Result {
+    fn work(self: *Browser, target: Target, silent: bool) anyerror!Result {
         defer {
             self.loaded.store(true, .release);
             self.wake();
         }
         return switch (target) {
-            .home => .{ .home = try self.client.home() },
+            // A refresh behind a page that is shown does not wake anything.
+            .home => .{ .home = if (silent) try self.client.home() else try self.homeWaking() },
             .folder => |item| .{ .folder = try self.client.list(item) },
             .video => |item| .{ .video = try self.client.play(item) },
             .restart => |item| blk: {
@@ -293,6 +300,42 @@ pub const Browser = struct {
                 break :blk .{ .video = play };
             },
             .remote => |wanted| .{ .video = try self.client.playRemote(wanted.request()) },
+        };
+    }
+
+    /// How long a sleeping server may take until Jellyfin answers: waking from
+    /// standby takes seconds, booting a minute or more.
+    const wake_timeout_ms = 3 * std.time.ms_per_min;
+    /// A packet can get lost, or the machine was still going to sleep.
+    const wake_repeat_ms = 20 * std.time.ms_per_s;
+
+    /// The start page, from a server that may first have to be woken up.
+    fn homeWaking(self: *Browser) !jellyfin.Home {
+        const mac = self.client.config.server_mac orelse return self.client.home();
+        var last = if (self.client.home()) |home| return home else |err| err;
+        if (!asleep(last)) return last;
+        self.waking.store(true, .release);
+        self.wake();
+        const start = c.SDL_GetTicks();
+        var sent: u64 = 0;
+        while (c.SDL_GetTicks() - start < wake_timeout_ms) {
+            if (sent == 0 or c.SDL_GetTicks() - sent >= wake_repeat_ms) {
+                wol.send(mac, "server");
+                sent = c.SDL_GetTicks();
+            }
+            try self.io.sleep(.fromSeconds(2), .awake);
+            last = if (self.client.home()) |home| return home else |err| err;
+            // A starting Jellyfin answers 503 for a while.
+            if (!asleep(last) and last != error.HttpStatus) return last;
+        }
+        return last;
+    }
+
+    /// The errors of a server that is off or still starting.
+    fn asleep(err: anyerror) bool {
+        return switch (err) {
+            error.ConnectionRefused, error.HostUnreachable, error.NetworkUnreachable, error.Timeout, error.ConnectionTimedOut => true,
+            else => false,
         };
     }
 
@@ -314,7 +357,10 @@ pub const Browser = struct {
         const loaded = self.pollLoad();
         const quick = self.pollQuick();
         const audio = self.pollAudio();
-        return self.pollSearch() or loaded or marked or quick or audio;
+        const waking = self.waking.load(.acquire) and self.loading != null;
+        const woke = waking != self.waking_shown;
+        self.waking_shown = waking;
+        return self.pollSearch() or loaded or marked or quick or audio or woke;
     }
 
     /// Instead of everything else, as nothing works without a login.
@@ -1058,7 +1104,7 @@ pub const Browser = struct {
         }
         defer if (self.menu) |*menu| self.layoutMenu(menu, w, h, s);
         defer if (self.info) |*info| info.layout(a, w, h, s);
-        if (loading) return ui.text("Loading …", 24 * s, ui.grey);
+        if (loading) return ui.text(if (self.waking_shown) "Waking up the server …" else "Loading …", 24 * s, ui.grey);
         const message_h = if (self.message.len > 0) 52 * s else 0;
         if (self.message.len > 0) self.textLine(self.message, 24 * s, ui.white, inner, message_h);
 

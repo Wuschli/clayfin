@@ -47,6 +47,11 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Not yet on media-pc
 
+- [ ] Wake-on-LAN: with `server_mac:` of the server in `/etc/clayfin/config.yml` and the server asleep, Clayfin
+      shows "Waking up the server …" and then the start page (`journalctl _UID=1001`: `wake-on-lan: sent to the
+      server`). With `tv_mac:` and the TV in standby (its LAN wake-up switched on), the power key switches it on;
+      coming back from an app does not switch it on again. Needs `session.sh` from `install.sh`.
+
 - [ ] Quick Connect: with `username` and `password` removed from `/etc/clayfin/config.yml`, Clayfin shows a
       code; entering it on the phone (Settings → Quick Connect) opens the start page, and after a restart of
       the service it starts without a code (`/home/tv/.local/state/clayfin/token` exists, mode 600). The

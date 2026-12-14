@@ -1,6 +1,7 @@
 //! Jellyfin server, login and preferred languages from a `key: value` file.
 const std = @import("std");
 const language = @import("language.zig");
+const wol = @import("wol.zig");
 
 pub const Config = struct {
     server: []const u8 = "",
@@ -16,6 +17,10 @@ pub const Config = struct {
     /// Paused or on the start page, the picture dims after this many minutes
     /// without a key. 0: never.
     dim_after: u32 = 5,
+    /// Woken with Wake-on-LAN when it does not answer.
+    server_mac: ?wol.Mac = null,
+    /// Woken with Wake-on-LAN when Clayfin starts.
+    tv_mac: ?wol.Mac = null,
 
     /// The subtitle languages for an audio track in `audio_language`.
     pub fn subtitlesFor(self: *const Config, audio_language: []const u8) []const []const u8 {
@@ -99,6 +104,12 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
                 return error.InvalidConfig;
             };
             config.dim_after = minutes;
+        } else if (std.mem.eql(u8, key, "server_mac") or std.mem.eql(u8, key, "tv_mac")) {
+            const mac = wol.parseMac(v) orelse {
+                std.log.err("config line {d}: '{s}' takes a MAC address, e.g. aa:bb:cc:dd:ee:ff", .{ number, key });
+                return error.InvalidConfig;
+            };
+            if (key[0] == 's') config.server_mac = mac else config.tv_mac = mac;
         } else std.log.warn("config line {d}: unknown key", .{number});
     }
     config.subtitles_for = rules.items;
@@ -135,6 +146,7 @@ test parse {
         \\  ja: [en]
         \\  zh: [de, en, none]
         \\dim_after: 10 min
+        \\server_mac: aa:bb:cc:dd:ee:ff  # NAS
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
     try std.testing.expectEqualStrings("john-doe", config.username);
@@ -149,6 +161,8 @@ test parse {
     try std.testing.expectEqualStrings("none", config.subtitlesFor("")[0]);
     try std.testing.expectEqualStrings("x#y", value(" x#y # z"));
     try std.testing.expectEqual(10, config.dim_after);
+    try std.testing.expectEqual(0xff, config.server_mac.?[5]);
+    try std.testing.expect(config.tv_mac == null);
 
     const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
     try std.testing.expectEqualStrings("", quick.username);

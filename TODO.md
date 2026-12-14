@@ -32,14 +32,23 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
       22:41", so it is known before the start; Enter still plays at once (no detail page). Also in lists and
       search, for the selected row; a started video shows "34 min left · ends at …". Shows and folders get none.
-- [ ] Wake-on-LAN for the server, when it does not answer (see below).
-- [ ] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
+- [x] Wake-on-LAN for the server, when it does not answer (see below).
+- [x] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
 - [ ] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
 - [ ] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
 - [ ] On hold until there is hardware for it: HDMI-CEC, switch the TV on and off with Clayfin, and its
       input to the box (see below).
 - [ ] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
       buttons, magnifier, volume).
+
+To evaluate:
+
+- Clayfin on other platforms: Xbox possible at all? Windows and Mac in any case.
+- Jellyfin profiles: show the users at login and/or switch between them; YouTube on the TV as the model for
+  the UI.
+- Apps per profile: keep the apps configuration (`apps.yml`) for each profile.
+- Apps on the server: keep the apps as generic data on the Jellyfin server (e.g. display preferences) instead
+  of locally.
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
@@ -179,6 +188,14 @@ TV, if it has no CEC but is on the network: `tv_mac:` in `config.yml`, a magic p
 The TV has to allow it (often "Turn on via Wi-Fi/LAN" or "Quick Start" in its settings) and needs a wired
 connection or Wi-Fi that stays awake. Switching it off over the network needs the vendor's API (LG webOS,
 Samsung, Android TV), so only switching on at first.
+
+Done this way (`src/wol.zig`): the packet goes as a UDP broadcast to 255.255.255.255, ports 9 and 7. The server
+is woken when a start page load (at startup, or "try again") fails with a refused or unreachable connection;
+the page shows "Waking up the server …", sends the packet again every 20 s and retries every 2 s (also through
+Jellyfin's 503 while it starts) for up to 3 minutes, then shows "Server not reachable." as before. Refreshes
+behind a shown start page do not wake it. The TV is woken once per session: `deploy/session.sh` sets
+`CLAYFIN_AFTER_APP` when Clayfin comes back from an app, which then sends nothing. Not handled: a server behind
+a router that drops packets silently would make the first connect hang (about 2 minutes) before the packet.
 
 ## Starting other apps
 
