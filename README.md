@@ -73,6 +73,10 @@ the progress bar can be dragged and the wheel changes the volume. `--tv` turns t
 
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
+Seeks gather while the keys come quickly, and mpv jumps 0.75 s after the last one. Meanwhile a preview above the
+bar shows where it lands: the time, the chapter and a thumbnail, if the library has trickplay images (Jellyfin:
+library → Manage → "Enable trickplay image extraction"). Up/Down then jump to the next or previous chapter
+instead; chapters are marked as gaps in the bar. With the mouse the preview follows the pointer on the bar.
 Esc/Backspace stops the video, or closes the audio or subtitle menu if it is open.
 The controls hide after 4 s without a key press.
 Episodes have buttons for the previous and next episode; the media keys of a keyboard work as well.
@@ -142,7 +146,7 @@ Packages:
       libdisplay-info-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
       libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
       libswresample-dev libswscale-dev libass-dev libfreetype-dev \
-      libfontconfig-dev libx11-dev libxext-dev xwayland
+      libfontconfig-dev libx11-dev libxext-dev libjpeg62-turbo-dev xwayland
 
 Zig 0.16 comes from ziglang.org. Debian's SDL is too old, so it is built as well:
 

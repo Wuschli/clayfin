@@ -152,6 +152,36 @@ pub const Segment = struct {
     };
 };
 
+/// Jellyfin's trickplay images: thumbnails at a fixed interval, in tiles of
+/// `columns` × `rows`. Made by the server when the library has them switched on.
+pub const Trickplay = struct {
+    /// The media source and the width of the thumbnails, for the URLs.
+    source: []const u8,
+    width: u32,
+    height: u32,
+    columns: u32,
+    rows: u32,
+    count: u32,
+    /// Seconds between two thumbnails.
+    interval: f64,
+
+    /// The path of the tile with the thumbnail for `seconds`, and where that
+    /// thumbnail is in the tile.
+    pub fn find(self: Trickplay, buf: []u8, id: []const u8, seconds: f64) ?struct { path: []const u8, column: u32, row: u32 } {
+        if (self.count == 0 or self.columns == 0 or self.rows == 0) return null;
+        const n: u32 = @intFromFloat(std.math.clamp(@floor(seconds / self.interval), 0, @as(f64, @floatFromInt(self.count - 1))));
+        const per_tile = self.columns * self.rows;
+        const path = std.fmt.bufPrint(buf, "/Videos/{s}/Trickplay/{d}/{d}.jpg?mediaSourceId={s}", .{ id, self.width, n / per_tile, self.source }) catch return null;
+        return .{ .path = path, .column = n % per_tile % self.columns, .row = n % per_tile / self.columns };
+    }
+};
+
+pub const Chapter = struct {
+    /// In seconds.
+    start: f64,
+    name: []const u8,
+};
+
 /// What is needed to start a video.
 pub const Play = struct {
     arena: std.heap.ArenaAllocator,
@@ -167,6 +197,9 @@ pub const Play = struct {
     next: ?Item = null,
     /// mpv's `aid` to start with instead of choosing by language.
     audio: ?i64 = null,
+    trickplay: ?Trickplay = null,
+    /// In order.
+    chapters: []const Chapter = &.{},
 
     pub fn deinit(self: *Play) void {
         self.arena.deinit();
@@ -194,6 +227,9 @@ const Details = struct {
     Type: []const u8 = "",
     SeriesId: ?[]const u8 = null,
     UserData: ?struct { PlaybackPositionTicks: ?i64 = null } = null,
+    /// Media source → width → `TrickplayInfo`.
+    Trickplay: ?std.json.Value = null,
+    Chapters: ?[]const struct { StartPositionTicks: i64 = 0, Name: ?[]const u8 = null } = null,
     MediaSources: ?[]const struct {
         Id: ?[]const u8 = null,
         MediaStreams: ?[]const struct {
@@ -517,6 +553,16 @@ pub const Client = struct {
         };
         const ticks = if (details.UserData) |data| data.PlaybackPositionTicks orelse 0 else 0;
         var result: Play = .{ .arena = undefined, .id = details.Id, .ticks = ticks, .subtitles = subtitles.items };
+        const sources = details.MediaSources orelse &.{};
+        const source_id = if (sources.len > 0) sources[0].Id orelse details.Id else details.Id;
+        if (details.Trickplay) |all| result.trickplay = trickplayOf(all, source_id);
+        var chapters: std.ArrayList(Chapter) = .empty;
+        for (details.Chapters orelse &.{}) |chapter| try chapters.append(a, .{
+            .start = @as(f64, @floatFromInt(chapter.StartPositionTicks)) / ticks_per_second,
+            .name = chapter.Name orelse "",
+        });
+        std.mem.sort(Chapter, chapters.items, {}, earlier);
+        result.chapters = chapters.items;
         result.segments = self.fetchSegments(a, session, details.Id) catch |err| switch (err) {
             error.Canceled, error.Unauthorized => return err,
             else => blk: {
@@ -533,6 +579,41 @@ pub const Client = struct {
         };
         result.arena = arena;
         return result;
+    }
+
+    fn earlier(_: void, a: Chapter, b: Chapter) bool {
+        return a.start < b.start;
+    }
+
+    /// Thumbnails of the source that is streamed, in the width that is
+    /// closest to 320 pixels (Jellyfin's default), which is drawn about that size.
+    fn trickplayOf(all: std.json.Value, source_id: []const u8) ?Trickplay {
+        if (all != .object) return null;
+        const widths = all.object.get(source_id) orelse return null;
+        if (widths != .object) return null;
+        var best: ?Trickplay = null;
+        for (widths.object.values()) |info| {
+            if (info != .object) continue;
+            const get = struct {
+                fn number(o: std.json.ObjectMap, key: []const u8) u32 {
+                    const v = o.get(key) orelse return 0;
+                    return if (v == .integer) std.math.cast(u32, v.integer) orelse 0 else 0;
+                }
+            }.number;
+            const found: Trickplay = .{
+                .source = source_id,
+                .width = get(info.object, "Width"),
+                .height = get(info.object, "Height"),
+                .columns = get(info.object, "TileWidth"),
+                .rows = get(info.object, "TileHeight"),
+                .count = get(info.object, "ThumbnailCount"),
+                .interval = @as(f64, @floatFromInt(get(info.object, "Interval"))) / 1000,
+            };
+            if (found.width == 0 or found.height == 0 or found.count == 0 or found.interval <= 0) continue;
+            const distance = @abs(@as(i64, found.width) - 320);
+            if (best == null or distance < @abs(@as(i64, best.?.width) - 320)) best = found;
+        }
+        return best;
     }
 
     fn fetchFirst(self: *Client, session: Session, item: Item) !Play {

@@ -6,6 +6,7 @@
 #include FT_FREETYPE_H
 #include <fontconfig/fontconfig.h>
 #include "clay.h"
+#include "jpeg.h"
 #ifdef __linux__
 #include <linux/input-event-codes.h> // names of keys SDL does not know
 #endif

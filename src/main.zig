@@ -19,6 +19,7 @@ const scroll = @import("scroll.zig");
 const apps = @import("apps.zig");
 const keyproxy = @import("keyproxy.zig");
 const volume_overlay = @import("overlay.zig");
+const seek = @import("seek.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -129,6 +130,7 @@ fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     const video = playing orelse return;
     queued = (if (to == .next) video.next else video.previous) orelse return;
     if (to == .next and inCredits()) finished = true;
+    seek.cancel();
     command(mpv, &.{"stop"});
 }
 
@@ -198,10 +200,23 @@ fn pressOffer(mpv: *c.mpv_handle, o: Offer) void {
 fn skipSegment(mpv: *c.mpv_handle) void {
     const segment = skippable() orelse return;
     // At the end of the video that ends it, as if it had run out.
-    position = segment.end;
+    seek.cancel();
+    seekTo(mpv, segment.end);
     row = .bar;
+}
+
+fn seekTo(mpv: *c.mpv_handle, seconds: f64) void {
+    // Shown at once, before mpv gets there.
+    position = seconds;
     var buf: [32]u8 = undefined;
-    command(mpv, &.{ "seek", std.fmt.bufPrintZ(&buf, "{d:.3}", .{position}) catch return, "absolute" });
+    command(mpv, &.{ "seek", std.fmt.bufPrintZ(&buf, "{d:.3}", .{seconds}) catch return, "absolute" });
+}
+
+/// Up and down jump between chapters while a seek gathers.
+fn seekChapter(step: i32) bool {
+    if (seek.target == null) return false;
+    const video = playing orelse return false;
+    return seek.chapter(video.chapters, step, position, duration);
 }
 
 /// Holding the key down only makes sense for these.
@@ -281,17 +296,24 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
         if (in_menu) {
             answerMenu(mpv, tracks.handle(a));
         } else switch (a) {
-            .up => row = if (row == .buttons or !anyOffer()) .bar else .offers,
-            .down => row = if (row == .offers) .bar else .buttons,
-            .left => if (row == .buttons) moveFocus(-1) else if (!moveOffer(.skip)) command(mpv, &.{ "seek", "-10" }),
-            .right => if (row == .buttons) moveFocus(1) else if (!moveOffer(.next_episode)) command(mpv, &.{ "seek", "10" }),
+            .up => if (!seekChapter(1)) {
+                row = if (row == .buttons or !anyOffer()) .bar else .offers;
+            },
+            .down => if (!seekChapter(-1)) {
+                row = if (row == .offers) .bar else .buttons;
+            },
+            .left => if (row == .buttons) moveFocus(-1) else if (!moveOffer(.skip)) seek.by(-10, position, duration),
+            .right => if (row == .buttons) moveFocus(1) else if (!moveOffer(.next_episode)) seek.by(10, position, duration),
             .play_pause => command(mpv, &.{ "cycle", "pause" }),
             .select => switch (row) {
                 .offers => pressOffer(mpv, offer),
                 .bar => command(mpv, &.{ "cycle", "pause" }),
                 .buttons => press(mpv, selected),
             },
-            .back => command(mpv, &.{"stop"}),
+            .back => {
+                seek.cancel();
+                command(mpv, &.{"stop"});
+            },
             .previous => skip(mpv, .previous),
             .next => skip(mpv, .next),
             .menu, .search => {},
@@ -564,7 +586,17 @@ fn triangle(w: f32, h: f32, direction: *const renderer.Shape) void {
     ui.leaf(d);
 }
 
-fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
+/// Where the preview above the bar shows, in seconds: the place the mouse
+/// holds or points at on the bar, or where the keys seek to.
+fn previewAt() ?f64 {
+    if (duration <= 0) return null;
+    if (drag) |d| return d * duration;
+    if (seek.target) |t| return t;
+    if (mouse.active and mouse.over(.bar)) if (mouse.fraction(.bar)) |f| return f * duration;
+    return null;
+}
+
+fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderCommandArray {
     c.Clay_SetLayoutDimensions(.{ .width = w, .height = h });
     c.Clay_BeginLayout();
     mouse.begin();
@@ -598,8 +630,13 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         var track = ui.box(track_w, thick, ui.dim, thick / 2);
         mouse.spotAround(&track, .bar, 10 * s);
         ui.open(track);
-        const frac: f32 = if (drag) |d| @floatCast(d) else if (duration > 0) @floatCast(std.math.clamp(position / duration, 0, 1)) else 0;
+        const shown = if (drag) |d| d * duration else seek.target orelse position;
+        const frac: f32 = if (duration > 0) @floatCast(std.math.clamp(shown / duration, 0, 1)) else 0;
         if (frac > 0) ui.leaf(ui.box(track_w * frac, thick, if (row == .bar) ui.accent else ui.white, thick / 2));
+        if (playing) |*video| {
+            seek.layoutMarks(video.chapters, duration, track_w, thick, s);
+            if (previewAt()) |at| seek.layoutPreview(video, thumbs, at, duration, track_w, s);
+        }
         ui.close();
 
         var buttons = std.mem.zeroes(c.Clay_ElementDeclaration);
@@ -643,6 +680,7 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                 if (end.reason == c.MPV_END_FILE_REASON_ERROR) browser.say("Playback failed.");
                 idle = true;
                 drag = null;
+                seek.cancel();
                 mouse.active = false;
                 mouse.stale = true;
                 tracks.reset();
@@ -851,6 +889,9 @@ pub fn main(init: std.process.Init) !u8 {
     defer client.deinit();
     var images: Images = .{ .io = init.io, .gpa = gpa, .client = &client, .wake = wake };
     defer images.deinit();
+    // Trickplay tiles are large (3200 × 1800 pixels at 320 wide), so only a few.
+    var thumbs: Images = .{ .io = init.io, .gpa = gpa, .client = &client, .wake = wake, .max = 4 };
+    defer thumbs.deinit();
     // Runs on every way out, so the position is never lost.
     var reporter: Reporter = .{ .io = init.io, .client = &client };
     defer reporter.finish();
@@ -870,6 +911,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (overlay and !idle and drag == null and !tracks.isAsking()) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         if (held) |hold| deadline = @min(deadline, hold.at);
+        if (seek.target != null) deadline = @min(deadline, seek.send_at);
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
         else if (deadline != std.math.maxInt(u64))
@@ -916,6 +958,7 @@ pub fn main(init: std.process.Init) !u8 {
                     if (idle or (ev.motion.xrel == 0 and ev.motion.yrel == 0)) continue;
                     mouse.active = true;
                     if (showOverlay()) dirty = true;
+                    if (paused and mouse.over(.bar)) dirty = true; // the preview follows
                     if (drag != null) {
                         drag = mouse.fraction(.bar);
                         if (paused) dirty = true; // otherwise the next video frame shows it
@@ -943,9 +986,8 @@ pub fn main(init: std.process.Init) !u8 {
                     drag = null;
                     dirty = true;
                     if (duration <= 0) continue;
-                    position = d * duration;
-                    var buf: [32]u8 = undefined;
-                    command(mpv, &.{ "seek", try std.fmt.bufPrintZ(&buf, "{d:.3}", .{position}), "absolute" });
+                    seek.cancel();
+                    seekTo(mpv, d * duration);
                 },
                 c.SDL_EVENT_MOUSE_WHEEL => if (mouse.enabled) {
                     var right = ev.wheel.x;
@@ -983,6 +1025,7 @@ pub fn main(init: std.process.Init) !u8 {
                     mouse.stale = true;
                 }
                 if (images.poll() and idle) dirty = true;
+                if (thumbs.poll() and !idle) dirty = true;
                 if (file_loaded) {
                     file_loaded = false;
                     if (playing) |video| {
@@ -1050,6 +1093,10 @@ pub fn main(init: std.process.Init) !u8 {
             held = null;
             if (canHold(&browser, hold.hold) and try perform(mpv, window, &browser, hold.hold, &running)) dirty = true;
         };
+        if (seek.due()) |t| {
+            if (!idle) seekTo(mpv, t);
+            dirty = true;
+        }
         if (overlay and !idle and drag == null and !tracks.isAsking() and c.SDL_GetTicks() >= hide_at) {
             overlay = false;
             mouse.active = false;
@@ -1099,13 +1146,16 @@ pub fn main(init: std.process.Init) !u8 {
                 if (early > 0) c.SDL_DelayPrecise(@intCast(@min(early, 100 * std.time.ns_per_ms)));
             }
         }
-        renderer.draw(layout(&browser, @floatFromInt(w), @floatFromInt(h)), w, h);
+        renderer.draw(layout(&browser, &thumbs, @floatFromInt(w), @floatFromInt(h)), w, h);
         if (mouse.end() or scroll.moving) {
             if (idle or paused) dirty = true; // otherwise with the next video frame
         }
         try check(c.SDL_GL_SwapWindow(window));
         c.mpv_render_context_report_swap(mpv_gl);
-        if (idle) images.endFrame() else stats.swapped(mpv, window, new_frame);
+        if (idle) images.endFrame() else {
+            thumbs.endFrame();
+            stats.swapped(mpv, window, new_frame);
+        }
         new_frame = false;
     }
     // The defers still run: the position is reported, the volume saved.

@@ -1,5 +1,5 @@
-//! Covers: loaded and decoded in the background, kept as GL textures. Most
-//! come from the server, those of apps from disk.
+//! Covers and trickplay tiles: loaded and decoded in the background, kept as
+//! GL textures. Most come from the server, those of apps from disk.
 const std = @import("std");
 const c = @import("c");
 const jellyfin = @import("jellyfin.zig");
@@ -11,9 +11,10 @@ pub const Image = struct {
     h: f32 = 0,
     state: enum { missing, loading, ready, failed } = .missing,
     last_used: u64 = 0,
+    /// The part of the texture that is shown: x, y, width and height, from 0 to 1.
+    region: [4]f32 = .{ 0, 0, 1, 1 },
 };
 
-const max_images = 96;
 const Slot = struct {
     path: []const u8,
     image: *Image,
@@ -27,6 +28,8 @@ pub const Images = struct {
     client: *jellyfin.Client,
     /// Wakes the main loop. Called from the loading threads.
     wake: *const fn () void,
+    /// How many are kept.
+    max: usize = 96,
     map: std.StringArrayHashMapUnmanaged(*Image) = .empty,
     slots: [4]?Slot = @splat(null),
     frame: u64 = 0,
@@ -74,7 +77,7 @@ pub const Images = struct {
 
     /// Call after each drawn frame: drops old images, loads those just asked for.
     pub fn endFrame(self: *Images) void {
-        while (self.map.count() > max_images) {
+        while (self.map.count() > self.max) {
             var oldest: ?usize = null;
             for (self.map.values(), 0..) |image, i| {
                 if (image.state == .loading or image.last_used == self.frame) continue;
@@ -107,12 +110,14 @@ pub const Images = struct {
             done.store(true, .release);
             self.wake();
         }
-        const png = if (std.mem.startsWith(u8, path, apps.file_prefix))
+        const bytes = if (std.mem.startsWith(u8, path, apps.file_prefix))
             try std.Io.Dir.cwd().readFileAlloc(self.io, path[apps.file_prefix.len..], self.gpa, .limited(16 * 1024 * 1024))
         else
             try self.client.image(path);
-        defer self.gpa.free(png);
-        const stream = c.SDL_IOFromConstMem(png.ptr, png.len) orelse return error.Decode;
+        defer self.gpa.free(bytes);
+        // Trickplay tiles only come as JPEG.
+        if (std.mem.startsWith(u8, bytes, "\xff\xd8")) return c.clayfin_load_jpeg(bytes.ptr, bytes.len) orelse error.Decode;
+        const stream = c.SDL_IOFromConstMem(bytes.ptr, bytes.len) orelse return error.Decode;
         const surface = c.SDL_LoadPNG_IO(stream, true) orelse return error.Decode;
         defer c.SDL_DestroySurface(surface);
         return c.SDL_ConvertSurface(surface, c.SDL_PIXELFORMAT_RGBA32) orelse error.Decode;
@@ -129,7 +134,7 @@ pub const Images = struct {
                 upload(s.image, surface);
                 c.SDL_DestroySurface(surface);
             } else |err| {
-                std.log.warn("cover: {t}", .{err});
+                std.log.warn("image: {t}", .{err});
                 s.image.state = .failed;
             }
             slot.* = null;

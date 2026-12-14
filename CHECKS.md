@@ -61,6 +61,13 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       a single audio track has no such entry. The same on a show card that plays at once (e.g. "Recently
       Added in Shows"): the submenu's title names the episode, and that episode starts with the track.
 
+- [ ] Preview while seeking (this commit): `libjpeg62-turbo-dev` is installed (it was on 2026-12-14), so
+      the build finds `libjpeg`. Trickplay must be switched on for the library in Jellyfin and the images
+      made (scheduled task "Generate Trickplay Images"). Then: Left/Right several times quickly shows a
+      thumbnail with the time above the bar, and the video jumps once, 0.75 s after the last key. On a
+      film with chapters: gaps in the bar, the chapter's name under the time, and Up/Down while the
+      preview shows jump between chapters. A video without trickplay images shows only the time.
+
 ## Known problem
 
 - [ ] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service

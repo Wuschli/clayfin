@@ -119,7 +119,8 @@ fn drawImage(b: c.Clay_BoundingBox, data: c.Clay_ImageRenderData) void {
     c.glUniform1i(u_image, 1);
     c.glUniform1f(u_tri, 0);
     c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
-    c.glUniform4f(u_uv, (1 - u) / 2, (1 - v) / 2, u, v);
+    const r = image.region;
+    c.glUniform4f(u_uv, r[0] + r[2] * (1 - u) / 2, r[1] + r[3] * (1 - v) / 2, r[2] * u, r[3] * v);
     c.glUniform1f(u_radius, data.cornerRadius.topLeft);
     c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
     c.glUniform1i(u_image, 0);

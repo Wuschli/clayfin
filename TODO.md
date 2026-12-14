@@ -21,7 +21,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Default audio and subtitle tracks by language, in order of preference (see below).
 - [x] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
 - [x] Start a video with another audio track than the default, from the context menu (see below).
-- [ ] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
+- [x] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
 - [ ] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
 - [ ] HDMI-CEC: switch the TV on and off with Clayfin, and its input to the box (see below).
 - [ ] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
@@ -31,6 +31,8 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [ ] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
 - [ ] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
 - [ ] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
+- [ ] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
+      buttons, magnifier, volume).
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
@@ -105,8 +107,9 @@ Finding a place in a video is the hardest part with a remote; a picture above th
 - While seeking with Left/Right (and while dragging the bar with the mouse), a thumbnail of the target above
   the bar, with the time. Seeks gather while the keys come quickly, and only the last one is sent to mpv.
 - Fetched in the background like the covers; without trickplay images only the time is shown.
-- Chapters: marks on the bar from mpv's `chapter-list` (or Jellyfin's `Chapters`), the chapter's name next to
-  the time, and a way to jump to the next or previous chapter (e.g. Up/Down while seeking, to find out).
+- Chapters: marks on the bar from Jellyfin's `Chapters` (files without chapters get none, no dummy ones in
+  10.11), the chapter's name below the time, and Up/Down jump to the next or previous chapter while a seek
+  gathers (0.75 s after the last key). Outside of that, Up/Down keep their meaning.
 
 ## Control from the phone
 

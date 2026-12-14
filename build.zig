@@ -16,6 +16,7 @@ pub fn build(b: *std.Build) void {
     tc.linkSystemLibrary("mpv", .{});
     tc.linkSystemLibrary("freetype2", .{});
     tc.linkSystemLibrary("fontconfig", .{});
+    tc.linkSystemLibrary("libjpeg", .{});
 
     const mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -26,11 +27,13 @@ pub fn build(b: *std.Build) void {
     });
     mod.addIncludePath(b.path("vendor"));
     mod.addCSourceFile(.{ .file = b.path("src/clay.c"), .flags = &.{"-O2"} });
+    mod.addCSourceFile(.{ .file = b.path("src/jpeg.c"), .flags = &.{"-O2"} });
     mod.linkSystemLibrary("SDL3", .{});
     mod.linkSystemLibrary("mpv", .{});
     mod.linkSystemLibrary("GLESv2", .{});
     mod.linkSystemLibrary("freetype2", .{});
     mod.linkSystemLibrary("fontconfig", .{});
+    mod.linkSystemLibrary("libjpeg", .{});
 
     const exe = b.addExecutable(.{ .name = "tv", .root_module = mod });
     b.installArtifact(exe);
