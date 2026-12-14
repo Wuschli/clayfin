@@ -6,6 +6,9 @@
 - [x] System volume: apps do not use Clayfin's volume (it only sets mpv's), so Clayfin has to control
       the volume of the system (PipeWire) instead. Then the volume keys work the same in Clayfin and in
       apps, and an app starts with the volume last set.
+- [ ] Volume overlay in apps: the volume keys work in apps (`deploy/session.sh`), but nothing shows the
+      new volume. An indicator like Clayfin's, on top of the app (e.g. a layer-shell client, if cage
+      supports it, or a notification).
 - [ ] Remap keys per app: YouTube does not react to the remote's OK button (Clayfin binds it as `Select`,
       the browser seems to expect Enter). Like Back → Escape in `deploy/xkb`, but configurable, e.g. per
       app in `apps.yml`. Check first with `evtest` which code the OK button sends.
