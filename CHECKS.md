@@ -33,7 +33,12 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Mouse per app (3b59464)
 
-- [ ] With `--tv` and without `mouse:` in `apps.yml`, YouTube shows no cursor and the mouse does nothing.
+- [ ] With `--tv` and without `mouse:` in `apps.yml`, YouTube shows no cursor, also not in the middle of the
+      screen right after the start (cage gets an invisible cursor theme through `XCURSOR_PATH`).
+- [ ] Moving the remote's air mouse (its device `…-if02-event-mouse`) and the mouse of a wireless USB
+      receiver (`event1`) does nothing in YouTube, no cursor appears, and clicks do nothing.
+- [ ] The remote's keys still reach YouTube while the proxy holds the mice (`journalctl _UID=1001` shows
+      `key-proxy: … (pointer, no mouse)` for each mouse).
 - [ ] `mouse: on` for an app gives it mouse and cursor.
 
 ## Not yet on media-pc
