@@ -474,7 +474,7 @@ pub const Browser = struct {
         return if (menu.count > 0) menu else null;
     }
 
-    /// Whether holding select should open the context menu.
+    /// Whether there is a context menu to open.
     pub fn hasMenu(self: *const Browser) bool {
         return self.menu == null and self.currentMenu() != null;
     }

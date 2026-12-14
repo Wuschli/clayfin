@@ -35,7 +35,7 @@ Start page: My Media, Continue Watching, Next Up and Recently Added per library.
 Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop and at the end.
 
 In "Recently Added", Enter on a show starts its first episode that was not watched yet.
-The menu key, or holding Enter, opens a menu for the selected video or show: play from the beginning,
+The menu key, or holding Enter (`hold Return` in `keys.yml`), opens a menu for the selected video or show: play from the beginning,
 reset the progress, mark as played or unplayed, show in library, remove from Next Up,
 media info (Up/Down scroll, Left/Right page).
 Jellyfin cannot remove a show from Next Up, so that only affects Clayfin. The show is back once you play one of its episodes.
@@ -74,7 +74,10 @@ in a row of their own on the start page, after Next Up. A picture for the tile i
 `Name:` and the indented keys `image:` and `command:`. The image is a PNG, 16:9 like Next Up, next to
 `apps.yml` or else in `images/` of the working directory, as in the repository.
 Clayfin cannot hand over the screen itself, so it quits for them: `deploy/session.sh` runs Clayfin,
-starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. Holding Back (or Esc) for a second ends the app, Power ends the app and the session.
+starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. While it runs, the
+section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
+Escape or Back ends the app, Power ends the app and the session. In the app, Back becomes Escape (`deploy/xkb`), so a browser goes back in its web app, not in
+its history.
 Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.
 On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose apps open as windows.
 
@@ -85,6 +88,15 @@ Special keys of a remote that SDL has no name for can be bound by their system c
     search: [S, AC Search, raw 582]             # number, different on every system
 
 Pressing a key without an action writes its name to the log. X11 cannot deliver codes above 247; DRM can.
+
+`hold` in front of a key binds it held down for half a second. A key can have one action when tapped and
+another when held; it then acts when let go, or when held long enough:
+
+    select: [Return]
+    menu: [Application, hold Return]
+
+The section `apps` holds the keys while an app runs, `close` (back to Clayfin) and `quit`. The script
+reads the input devices itself, so they take the names evtest shows, like `KEY_HOMEPAGE`, also with `hold`.
 
 ## On the TV (Debian 13)
 

@@ -1,14 +1,68 @@
 #!/usr/bin/env bash
 # Runs Clayfin, and the apps chosen in it (apps.yml): Clayfin quits with code
 # 10 and leaves the command in $CLAYFIN_LAUNCH, then the app gets the screen.
-# Holding Back for a second ends the app and starts Clayfin again; Power ends
-# the app and the session. Arguments go to Clayfin.
+# While it runs, the keys of the section `apps` in keys.yml (from --keys, like
+# Clayfin) work: `close` ends the app and starts Clayfin again, `quit` ends the
+# app and the session. Arguments go to Clayfin.
 set -u
 
 CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/tv}
-HOLD=1 # seconds
+HOLD_US=500000 # how long `hold` keys are held, as in Clayfin
 export CLAYFIN_LAUNCH="${XDG_RUNTIME_DIR:-/tmp}/clayfin-launch"
 QUIT="$CLAYFIN_LAUNCH.quit"
+# XKB option for the apps: Back becomes Escape, which goes back inside a TV
+# web app instead of in the browser's history, and Home does nothing there.
+# In the repository next to this script, installed in /opt/clayfin/xkb.
+here=$(dirname "$(readlink -f "$0")")
+for dir in "$here/xkb" "$here/../xkb"; do
+    [[ -d $dir ]] || continue
+    XKB=$(readlink -f "$dir")
+    break
+done
+
+# Key name (as evtest prints it) -> action, when tapped and when held.
+declare -A TAP=() HELD=()
+
+trim() {
+    local s=$1
+    s=${s#"${s%%[![:space:]\"\']*}"}
+    s=${s%"${s##*[![:space:]\"\']}"}
+    printf '%s' "$s"
+}
+
+# Binds the keys in $2 ("KEY_A, hold KEY_B") to action $1, instead of its old ones.
+bind() {
+    local action=$1 key name
+    local -a names
+    for key in "${!TAP[@]}"; do [[ ${TAP[$key]} == "$action" ]] && unset 'TAP[$key]'; done
+    for key in "${!HELD[@]}"; do [[ ${HELD[$key]} == "$action" ]] && unset 'HELD[$key]'; done
+    IFS=, read -ra names <<<"$2"
+    for name in "${names[@]}"; do
+        name=$(trim "$name")
+        if [[ $name == "hold "* ]]; then
+            HELD[$(trim "${name#hold }")]=$action
+        elif [[ -n $name ]]; then
+            TAP[$name]=$action
+        fi
+    done
+}
+
+# The defaults, then the section `apps` of the keys file $1, if it has one.
+load_keys() {
+    local section= line
+    bind close "KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK"
+    bind quit "KEY_POWER"
+    [[ -r $1 ]] || return 0
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%%#*}
+        [[ $line =~ ^[^[:space:]] ]] && section=${line%%:*}
+        [[ $section == apps && $line =~ ^[[:space:]]+([a-z_]+):[[:space:]]*\[?([^]]*) ]] || continue
+        case ${BASH_REMATCH[1]} in
+        close | quit) bind "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" ;;
+        *) echo "session: $1: unknown app action ${BASH_REMATCH[1]}" >&2 ;;
+        esac
+    done <"$1"
+}
 
 # All keyboards, also the remote, as evtest prints them.
 listen() {
@@ -17,25 +71,50 @@ listen() {
     wait
 }
 
-# Reads evtest lines while the app with process group $1 runs.
+act() {
+    case $1 in
+    quit)
+        touch "$QUIT"
+        end_app "$2"
+        ;;
+    close) end_app "$2" ;;
+    esac
+}
+
+# Reads evtest lines while the app with process group $1 runs. A key with a
+# `hold` binding waits: let go early, it is a tap.
 handle_keys() {
-    local app=$1 timer=
-    while read -r line; do
-        case $line in
-        *"(KEY_BACK), value 1"* | *"(KEY_ESC), value 1"*)
-            [[ -n $timer ]] && kill "$timer" 2>/dev/null
-            (sleep "$HOLD" && end_app "$app") &
-            timer=$!
-            ;;
-        *"(KEY_BACK), value 0"* | *"(KEY_ESC), value 0"*)
-            [[ -n $timer ]] && kill "$timer" 2>/dev/null
-            timer=
-            ;;
-        *"(KEY_POWER), value 1"*)
-            touch "$QUIT"
-            end_app "$app"
-            ;;
-        esac
+    local app=$1 line key status pending= deadline=0 left
+    local -a timeout
+    while true; do
+        timeout=()
+        if [[ -n $pending ]]; then
+            left=$((deadline - ${EPOCHREALTIME/./}))
+            ((left < 1000)) && left=1000
+            timeout=(-t "$((left / 1000000)).$(printf %06d $((left % 1000000)))")
+        fi
+        read -r "${timeout[@]}" line
+        status=$?
+        if ((status > 128)); then # held long enough
+            act "${HELD[$pending]}" "$app"
+            pending=
+            continue
+        fi
+        ((status == 0)) || return 0
+        [[ $line =~ \((KEY_[A-Z0-9_]+)\),\ value\ ([01]) ]] || continue
+        key=${BASH_REMATCH[1]}
+        if [[ ${BASH_REMATCH[2]} == 1 ]]; then
+            pending=
+            if [[ -n ${HELD[$key]:-} ]]; then
+                pending=$key
+                deadline=$((${EPOCHREALTIME/./} + HOLD_US))
+            elif [[ -n ${TAP[$key]:-} ]]; then
+                act "${TAP[$key]}" "$app"
+            fi
+        elif [[ $key == "$pending" ]]; then
+            pending=
+            [[ -n ${TAP[$key]:-} ]] && act "${TAP[$key]}" "$app"
+        fi
     done
 }
 
@@ -47,14 +126,18 @@ end_app() {
     return 0
 }
 
-# Returns 1 if Power ended it.
+# Returns 1 if `quit` ended it.
 run_app() {
     local app watcher
     rm -f "$QUIT"
     echo "session: starting $1"
-    setsid bash -c "$1" &
+    if [[ -n ${XKB:-} ]]; then
+        XKB_CONFIG_EXTRA_PATH=$XKB XKB_DEFAULT_OPTIONS=clayfin:back_escape setsid bash -c "$1" &
+    else
+        setsid bash -c "$1" &
+    fi
     app=$!
-    setsid "$0" --watch "$app" &
+    setsid "$0" --watch "$app" "$KEYS" &
     watcher=$!
     wait "$app"
     echo "session: app ended ($?)"
@@ -67,9 +150,17 @@ run_app() {
 
 # Runs in its own process group, so it can be ended as a whole.
 if [[ ${1:-} == --watch ]]; then
+    load_keys "$3"
     listen | handle_keys "$2"
     exit 0
 fi
+
+# The keys file Clayfin gets.
+KEYS=keys.yml
+args=("$@")
+for ((i = 0; i < ${#args[@]} - 1; i++)); do
+    [[ ${args[i]} == --keys ]] && KEYS=${args[i + 1]}
+done
 
 while true; do
     rm -f "$CLAYFIN_LAUNCH"

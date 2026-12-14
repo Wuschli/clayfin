@@ -1,7 +1,8 @@
 # Apps on the start page, in a row after Next Up, as "Name: command". The command
 # runs in bash instead of Clayfin, through deploy/session.sh: without it they are
-# hidden. It needs its own display server, such as cage. Holding Back for a
-# second ends the app and returns to Clayfin; Power ends both.
+# hidden. It needs its own display server, such as cage. The keys that end it
+# are in the section `apps` of keys.yml: by default Home (a long press of Back
+# on the remote) returns to Clayfin, Power ends both.
 # For a picture on the tile, write the app as "Name:" with the indented keys
 # "image:" (a PNG, 16:9 like 480x270, next to this file or else in images/ of
 # the working directory) and "command:".

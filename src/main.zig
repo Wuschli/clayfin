@@ -41,10 +41,9 @@ var playing: ?jellyfin.Play = null;
 /// Starts as soon as the current video has ended. Lives in `playing`.
 var queued: ?jellyfin.Item = null;
 var file_loaded = false;
-/// Select is being held on an item with a context menu. Letting go before
-/// `menu_at` (in SDL ticks) is a normal press.
-var held: ?struct { pad: bool, code: u32, menu_at: u64 } = null;
-const hold_ms = 500;
+/// A key with a `hold` binding is down. Letting go before `at` (in SDL ticks)
+/// is a tap, otherwise `hold` happens at `at`.
+var held: ?struct { pad: bool, code: u32, at: u64, tap: ?Action, hold: Action } = null;
 /// The key that is down, if SDL does not know it. Then SDL does not recognize
 /// its repetitions either.
 var raw_down: u16 = 0;
@@ -208,11 +207,21 @@ fn writes(browser: *Browser, key: c.SDL_KeyboardEvent) bool {
         key.key & (c.SDLK_SCANCODE_MASK | c.SDLK_EXTENDED_MASK) == 0;
 }
 
-/// Select waits until it is clear whether the key is held.
-fn pressed(browser: *const Browser, pad: bool, code: u32, action: Action) ?Action {
+/// Whether holding a key for this action is worth waiting for now. If not, a
+/// key bound to it acts at once.
+fn canHold(browser: *const Browser, action: Action) bool {
+    return switch (action) {
+        .menu => idle and browser.hasMenu(),
+        else => true,
+    };
+}
+
+/// A key with a `hold` binding waits until it is clear whether it is held.
+fn pressed(browser: *const Browser, pad: bool, code: u32, found: keymap.Found) ?Action {
     held = null;
-    if (action != .select or !idle or !browser.hasMenu()) return action;
-    held = .{ .pad = pad, .code = code, .menu_at = c.SDL_GetTicks() + hold_ms };
+    const hold = found.hold orelse return found.tap;
+    if (!canHold(browser, hold)) return found.tap;
+    held = .{ .pad = pad, .code = code, .at = c.SDL_GetTicks() + keymap.hold_ms, .tap = found.tap, .hold = hold };
     return null;
 }
 
@@ -220,7 +229,52 @@ fn released(pad: bool, code: u32) ?Action {
     const hold = held orelse return null;
     if (hold.pad != pad or hold.code != code) return null;
     held = null;
-    return if (idle) .select else null;
+    return hold.tap;
+}
+
+/// Carries out an action. Returns true if the screen has to be redrawn.
+fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Action, running: *bool) !bool {
+    if (volume.handle(mpv, a)) {
+        // While a video runs, its next frame shows the change.
+        // An extra redraw would take time from that frame.
+        return idle or paused;
+    } else if (a == .quit) {
+        running.* = false;
+    } else if (a == .stats) {
+        stats.visible = !stats.visible;
+        stats.reset();
+    } else if (a == .fullscreen) {
+        toggleFullscreen(window);
+    } else if (idle) {
+        browser.handle(a);
+        mouse.stale = true;
+    } else {
+        if (showOverlay() and a == .down) row = .buttons;
+        const in_menu = switch (a) {
+            .play_pause, .previous, .next => false, // always work
+            else => subtitles.isOpen(),
+        };
+        if (in_menu) {
+            try chooseSubtitles(mpv, subtitles.handle(a));
+        } else switch (a) {
+            .up => row = if (row == .buttons or !anyOffer()) .bar else .offers,
+            .down => row = if (row == .offers) .bar else .buttons,
+            .left => if (row == .buttons) moveFocus(-1) else if (!moveOffer(.skip)) command(mpv, &.{ "seek", "-10" }),
+            .right => if (row == .buttons) moveFocus(1) else if (!moveOffer(.next_episode)) command(mpv, &.{ "seek", "10" }),
+            .play_pause => command(mpv, &.{ "cycle", "pause" }),
+            .select => switch (row) {
+                .offers => pressOffer(mpv, offer),
+                .bar => command(mpv, &.{ "cycle", "pause" }),
+                .buttons => press(mpv, selected),
+            },
+            .back => command(mpv, &.{"stop"}),
+            .previous => skip(mpv, .previous),
+            .next => skip(mpv, .next),
+            .menu, .search => {},
+            .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
+        }
+    }
+    return true;
 }
 
 /// Keeps the controls on the screen. Returns true if they were hidden.
@@ -632,7 +686,7 @@ pub fn main(init: std.process.Init) !u8 {
         var deadline: u64 = std.math.maxInt(u64);
         if (overlay and !idle and drag == null) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
-        if (held) |hold| deadline = @min(deadline, hold.menu_at);
+        if (held) |hold| deadline = @min(deadline, hold.at);
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
         else if (deadline != std.math.maxInt(u64))
@@ -652,16 +706,24 @@ pub fn main(init: std.process.Init) !u8 {
                     dirty = true;
                 } else {
                     const repeat = isRepeat(ev.key);
-                    if (keymap.findKey(ev.key)) |a| {
-                        if (!repeat or repeats(a)) action = pressed(&browser, false, keyCode(ev.key), a);
-                    } else if (!repeat) keymap.logUnbound(ev.key);
+                    const found = keymap.findKey(ev.key);
+                    if (!found.any()) {
+                        if (!repeat) keymap.logUnbound(ev.key);
+                    } else if (!repeat) {
+                        action = pressed(&browser, false, keyCode(ev.key), found);
+                    } else if (held == null and found.hold == null) {
+                        // A key that may be held does not repeat.
+                        if (found.tap) |a| if (repeats(a)) {
+                            action = a;
+                        };
+                    }
                 },
                 c.SDL_EVENT_KEY_UP => {
                     if (ev.key.key == c.SDLK_UNKNOWN) raw_down = 0;
                     action = released(false, keyCode(ev.key));
                 },
-                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => if (keymap.findButton(ev.gbutton.button)) |a| {
-                    action = pressed(&browser, true, ev.gbutton.button, a);
+                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                    action = pressed(&browser, true, ev.gbutton.button, keymap.findButton(ev.gbutton.button));
                 },
                 c.SDL_EVENT_GAMEPAD_BUTTON_UP => action = released(true, ev.gbutton.button),
                 c.SDL_EVENT_GAMEPAD_ADDED => _ = c.SDL_OpenGamepad(ev.gdevice.which),
@@ -773,47 +835,7 @@ pub fn main(init: std.process.Init) !u8 {
                 }
             }
             if (action) |a| {
-                if (volume.handle(mpv, a)) {
-                    // While a video runs, its next frame shows the change.
-                    // An extra redraw would take time from that frame.
-                    if (!idle and !paused) continue;
-                } else if (a == .quit) {
-                    running = false;
-                } else if (a == .stats) {
-                    stats.visible = !stats.visible;
-                    stats.reset();
-                } else if (a == .fullscreen) {
-                    toggleFullscreen(window);
-                } else if (idle) {
-                    browser.handle(a);
-                    mouse.stale = true;
-                } else {
-                    if (showOverlay() and a == .down) row = .buttons;
-                    const in_menu = switch (a) {
-                        .play_pause, .previous, .next => false, // always work
-                        else => subtitles.isOpen(),
-                    };
-                    if (in_menu) {
-                        try chooseSubtitles(mpv, subtitles.handle(a));
-                    } else switch (a) {
-                        .up => row = if (row == .buttons or !anyOffer()) .bar else .offers,
-                        .down => row = if (row == .offers) .bar else .buttons,
-                        .left => if (row == .buttons) moveFocus(-1) else if (!moveOffer(.skip)) command(mpv, &.{ "seek", "-10" }),
-                        .right => if (row == .buttons) moveFocus(1) else if (!moveOffer(.next_episode)) command(mpv, &.{ "seek", "10" }),
-                        .play_pause => command(mpv, &.{ "cycle", "pause" }),
-                        .select => switch (row) {
-                            .offers => pressOffer(mpv, offer),
-                            .bar => command(mpv, &.{ "cycle", "pause" }),
-                            .buttons => press(mpv, selected),
-                        },
-                        .back => command(mpv, &.{"stop"}),
-                        .previous => skip(mpv, .previous),
-                        .next => skip(mpv, .next),
-                        .menu, .search => {},
-                        .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
-                    }
-                }
-                dirty = true;
+                if (try perform(mpv, window, &browser, a, &running)) dirty = true;
             }
         }
         if (browser.takeLaunch()) |i| {
@@ -831,13 +853,9 @@ pub fn main(init: std.process.Init) !u8 {
         if (typing != c.SDL_TextInputActive(window)) {
             _ = if (typing) c.SDL_StartTextInput(window) else c.SDL_StopTextInput(window);
         }
-        if (held) |hold| if (c.SDL_GetTicks() >= hold.menu_at) {
+        if (held) |hold| if (c.SDL_GetTicks() >= hold.at) {
             held = null;
-            if (idle and browser.hasMenu()) {
-                browser.handle(.menu);
-                mouse.stale = true;
-                dirty = true;
-            }
+            if (canHold(&browser, hold.hold) and try perform(mpv, window, &browser, hold.hold, &running)) dirty = true;
         };
         if (overlay and !idle and drag == null and c.SDL_GetTicks() >= hide_at) {
             overlay = false;

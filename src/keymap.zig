@@ -1,6 +1,8 @@
-//! Key bindings with a small YAML subset: two sections, `action: [Key, Key]`.
+//! Key bindings with a small YAML subset: sections with `action: [Key, Key]`.
 //! Keys have SDL names. Those SDL does not know are bound by the code of the
-//! system: `KEY_SEARCH` as in Linux, or `raw 217` everywhere.
+//! system: `KEY_SEARCH` as in Linux, or `raw 217` everywhere. `hold Key` is
+//! the key held down for `hold_ms`; a key may have one action for each.
+//! The section `apps` belongs to deploy/session.sh and is skipped here.
 const std = @import("std");
 const c = @import("c");
 
@@ -10,7 +12,20 @@ const Key = struct {
     kind: enum { key, raw, button },
     code: u32,
 };
-const Binding = struct { key: Key, action: Action };
+const Binding = struct { key: Key, hold: bool, action: Action };
+
+/// How long a key has to be held for its `hold` binding.
+pub const hold_ms = 500;
+
+/// What a key does when tapped and when held.
+pub const Found = struct {
+    tap: ?Action = null,
+    hold: ?Action = null,
+
+    pub fn any(self: Found) bool {
+        return self.tap != null or self.hold != null;
+    }
+};
 
 const defaults =
     \\keyboard:
@@ -20,7 +35,7 @@ const defaults =
     \\  right: [Right]
     \\  select: [Return, Select]
     \\  back: [Escape, Backspace, AC Back]
-    \\  menu: [Application, Menu]
+    \\  menu: [Application, Menu, hold Return, hold Select]
     \\  search: [S, AC Search]
     \\  fullscreen: [F]
     \\  play_pause: [Space, MediaPlayPause]
@@ -38,7 +53,7 @@ const defaults =
     \\  right: [dpright]
     \\  select: [a]
     \\  back: [b]
-    \\  menu: [y]
+    \\  menu: [y, hold a]
     \\  search: [x]
     \\  quit: [start]
 ;
@@ -46,20 +61,24 @@ const defaults =
 var bindings: [128]Binding = undefined;
 var count: usize = 0;
 
-fn find(key: Key) ?Action {
+fn find(key: Key) Found {
+    var found: Found = .{};
     for (bindings[0..count]) |b| {
-        if (std.meta.eql(b.key, key)) return b.action;
+        if (!std.meta.eql(b.key, key)) continue;
+        if (b.hold) found.hold = b.action else found.tap = b.action;
     }
-    return null;
+    return found;
 }
 
-pub fn findButton(button: u8) ?Action {
+pub fn findButton(button: u8) Found {
     return find(.{ .kind = .button, .code = button });
 }
 
 /// The code of the system comes first, because it is more specific.
-pub fn findKey(event: c.SDL_KeyboardEvent) ?Action {
-    return find(.{ .kind = .raw, .code = event.raw }) orelse find(.{ .kind = .key, .code = event.key });
+pub fn findKey(event: c.SDL_KeyboardEvent) Found {
+    const raw = find(.{ .kind = .raw, .code = event.raw });
+    const key = find(.{ .kind = .key, .code = event.key });
+    return .{ .tap = raw.tap orelse key.tap, .hold = raw.hold orelse key.hold };
 }
 
 /// Tells the user how to bind a key that does nothing yet.
@@ -102,9 +121,9 @@ fn removeAction(pad: bool, action: Action) void {
     count = n;
 }
 
-fn removeKey(key: Key) void {
+fn removeKey(key: Key, hold: bool) void {
     for (bindings[0..count], 0..) |b, i| {
-        if (!std.meta.eql(b.key, key)) continue;
+        if (!std.meta.eql(b.key, key) or b.hold != hold) continue;
         count -= 1;
         bindings[i] = bindings[count];
         return;
@@ -132,6 +151,7 @@ fn keyFor(pad: bool, name: []const u8) ?Key {
 /// Later calls override earlier bindings per action.
 pub fn parse(text: []const u8) void {
     var pad = false;
+    var skip = false;
     var lines = std.mem.splitScalar(u8, text, '\n');
     var number: usize = 0;
     while (lines.next()) |raw| {
@@ -139,10 +159,17 @@ pub fn parse(text: []const u8) void {
         const end = std.mem.indexOf(u8, raw, " #") orelse raw.len;
         const line = std.mem.trim(u8, raw[0..end], " \t\r");
         if (line.len == 0 or line[0] == '#') continue;
+        const indented = raw[0] == ' ' or raw[0] == '\t';
         if (std.mem.eql(u8, line, "keyboard:")) {
             pad = false;
+            skip = false;
         } else if (std.mem.eql(u8, line, "gamepad:")) {
             pad = true;
+            skip = false;
+        } else if (!indented and std.mem.eql(u8, line, "apps:")) {
+            skip = true;
+        } else if (skip and indented) {
+            continue;
         } else {
             const colon = std.mem.indexOfScalar(u8, line, ':') orelse {
                 std.log.warn("keys line {d}: missing ':'", .{number});
@@ -155,15 +182,17 @@ pub fn parse(text: []const u8) void {
             removeAction(pad, action);
             var names = std.mem.splitScalar(u8, std.mem.trim(u8, line[colon + 1 ..], " []"), ',');
             while (names.next()) |item| {
-                const name = std.mem.trim(u8, item, " \"'");
+                var name = std.mem.trim(u8, item, " \"'");
                 if (name.len == 0) continue;
+                const hold = std.mem.startsWith(u8, name, "hold ");
+                if (hold) name = std.mem.trim(u8, name["hold ".len..], " ");
                 const key = keyFor(pad, name) orelse {
                     std.log.warn("keys line {d}: unknown key '{s}'", .{ number, name });
                     continue;
                 };
-                removeKey(key);
+                removeKey(key, hold);
                 if (count == bindings.len) return;
-                bindings[count] = .{ .key = key, .action = action };
+                bindings[count] = .{ .key = key, .hold = hold, .action = action };
                 count += 1;
             }
         }

@@ -1,6 +1,8 @@
 # Key names as in SDL. Actions not listed keep their defaults.
 # Keys SDL does not know: KEY_... as shown by evtest (Linux), or `raw 582` with
 # the number of the system. The log shows both for every key without an action.
+# `hold Key` is the key held down for half a second; a key can have one action
+# when tapped and another when held.
 keyboard:
   up: [Up]
   down: [Down]
@@ -8,7 +10,7 @@ keyboard:
   right: [Right]
   select: [Return, Select]
   back: [Escape, Backspace, AC Back]
-  menu: [Application, Menu]  # or hold select
+  menu: [Application, Menu, hold Return, hold Select]
   search: [S, AC Search]
   fullscreen: [F]
   play_pause: [Space, MediaPlayPause]
@@ -26,6 +28,13 @@ gamepad:
   right: [dpright]
   select: [a]
   back: [b]
-  menu: [y]
+  menu: [y, hold a]
   search: [x]
   quit: [start]
+# While an app from apps.yml runs, read by deploy/session.sh. Keys as evtest
+# shows them, because the script reads the input devices directly.
+# close: back to Clayfin. quit: ends the app and the session.
+# The remote sends a long press of Back as KEY_HOMEPAGE.
+apps:
+  close: [KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK]
+  quit: [KEY_POWER]
