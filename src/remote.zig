@@ -17,6 +17,9 @@ pub const Command = union(enum) {
     seek: i64,
     next,
     previous,
+    /// The phone's seek buttons: 10 s back or on.
+    rewind,
+    fast_forward,
     key: Key,
     /// Percent.
     volume: f64,
@@ -111,6 +114,7 @@ fn parsePlaystate(o: std.json.ObjectMap) ?Command {
         .{ "Pause", Command.pause },          .{ "Unpause", Command.unpause },
         .{ "PlayPause", Command.play_pause }, .{ "Stop", Command.stop },
         .{ "NextTrack", Command.next },       .{ "PreviousTrack", Command.previous },
+        .{ "Rewind", Command.rewind },        .{ "FastForward", Command.fast_forward },
     };
     inline for (simple) |pair| if (std.mem.eql(u8, name, pair[0])) return pair[1];
     if (std.mem.eql(u8, name, "Seek")) return .{ .seek = integer(o, "SeekPositionTicks") orelse return null };
@@ -451,6 +455,7 @@ test parse {
     try expect(Command.pause, parse(a, "{\"MessageType\":\"Playstate\",\"Data\":{\"Command\":\"Pause\"}}").?);
     try expect(Command{ .seek = 1234 }, parse(a, "{\"MessageType\":\"Playstate\",\"Data\":{\"Command\":\"Seek\",\"SeekPositionTicks\":1234}}").?);
     try expect(Command.next, parse(a, "{\"MessageType\":\"Playstate\",\"Data\":{\"Command\":\"NextTrack\"}}").?);
+    try expect(Command.fast_forward, parse(a, "{\"MessageType\":\"Playstate\",\"Data\":{\"Command\":\"FastForward\"}}").?);
 
     try expect(Command{ .volume = 40 }, parse(a, "{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"SetVolume\",\"Arguments\":{\"Volume\":\"40\"}}}").?);
     try expect(Command{ .volume = 100 }, parse(a, "{\"MessageType\":\"GeneralCommand\",\"Data\":{\"Name\":\"SetVolume\",\"Arguments\":{\"Volume\":\"250\"}}}").?);

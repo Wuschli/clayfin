@@ -47,6 +47,29 @@ fn neighbour(chapters: []const jellyfin.Chapter, step: i32, from: f64, duration:
     return 0;
 }
 
+/// Previous and next (`step` -1 or 1): a seek to the neighbouring chapter, which
+/// gathers like the others. Returns false if there is none in that direction
+/// (or no chapters at all): then the neighbouring episode is next. With
+/// chapters, the start of the video counts as one.
+pub fn chapterOrEpisode(chapters: []const jellyfin.Chapter, step: i32, position: f64, duration: f64) bool {
+    if (chapters.len == 0) return false;
+    const from = target orelse position;
+    if (step > 0) {
+        for (chapters) |ch| {
+            // One right before the end would only end the video.
+            if (duration > 0 and ch.start >= duration - 1) break;
+            if (ch.start > from + 0.5) {
+                to(ch.start, duration);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (from < 3) return false;
+    to(neighbour(chapters, -1, from, duration), duration);
+    return true;
+}
+
 /// The seek to send now, if the keys have stopped.
 pub fn due() ?f64 {
     const t = target orelse return null;

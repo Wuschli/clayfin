@@ -120,8 +120,9 @@ fn onClayError(err: c.Clay_ErrorData) callconv(.c) void {
 fn available(button: Button) bool {
     const video = playing orelse return false;
     return switch (button) {
-        .previous => video.previous != null,
-        .next => video.next != null,
+        // Also between chapters.
+        .previous => video.previous != null or video.chapters.len > 0,
+        .next => video.next != null or video.chapters.len > 0,
         else => true,
     };
 }
@@ -147,6 +148,14 @@ fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     if (to == .next and inCredits()) finished = true;
     seek.cancel();
     command(mpv, &.{"stop"});
+}
+
+/// Previous and next on the remote and the buttons: first between chapters,
+/// before the first and after the last one to the neighbouring episode.
+fn jump(mpv: *c.mpv_handle, to: enum { previous, next }) void {
+    const video = playing orelse return;
+    if (seek.chapterOrEpisode(video.chapters, if (to == .next) 1 else -1, position, duration)) return;
+    skip(mpv, if (to == .next) .next else .previous);
 }
 
 /// The segment that can be skipped right now. Of overlapping ones, the one
@@ -330,8 +339,8 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
                 seek.cancel();
                 command(mpv, &.{"stop"});
             },
-            .previous => skip(mpv, .previous),
-            .next => skip(mpv, .next),
+            .previous => jump(mpv, .previous),
+            .next => jump(mpv, .next),
             .menu, .search => {},
             .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
         }
@@ -362,8 +371,8 @@ fn press(mpv: *c.mpv_handle, button: Button) void {
         .stop => command(mpv, &.{"stop"}),
         .audio => toggleMenu(mpv, .audio),
         .subtitles => toggleMenu(mpv, .sub),
-        .previous => skip(mpv, .previous),
-        .next => skip(mpv, .next),
+        .previous => jump(mpv, .previous),
+        .next => jump(mpv, .next),
     }
 }
 
@@ -577,8 +586,11 @@ fn obey(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, order: rem
                     seek.cancel();
                     seekTo(mpv, @as(f64, @floatFromInt(@max(ticks, 0))) / jellyfin.ticks_per_second);
                 },
+                // The phone's "next" means the episode, the TV's first the chapter.
                 .next => skip(mpv, .next),
                 .previous => skip(mpv, .previous),
+                .rewind => seek.by(-10, position, duration),
+                .fast_forward => seek.by(10, position, duration),
                 .audio => |index| if (video.mpvTrack(.audio, index)) |id| {
                     setTrack(mpv, .audio, id);
                     audio_id = id;

@@ -84,8 +84,11 @@ bar shows where it lands: the time, the chapter and a thumbnail, if the library 
 library → Manage → "Enable trickplay image extraction"). Up/Down then jump to the next or previous chapter
 instead; chapters are marked as gaps in the bar. With the mouse the preview follows the pointer on the bar.
 Esc/Backspace stops the video, or closes the audio or subtitle menu if it is open.
-The controls hide after 4 s without a key press.
-Episodes have buttons for the previous and next episode; the media keys of a keyboard work as well.
+The controls hide after 4 s without a key press, but not while paused; then the title, the clock and when
+the video would end show at the top.
+The buttons for previous and next (and the remote's or keyboard's media keys) jump to the neighbouring
+chapter, and before the first or after the last one to the previous or next episode; videos without
+chapters go to the episode at once. A few seconds into a chapter, previous goes back to its start.
 During a recap, intro or the credits a button above the progress bar skips them. From the start of the credits,
 episodes also get a button for the next episode, which is focused; it marks the current one as watched.
 "Skip credits" then only remains if something follows them, such as a scene or a preview.

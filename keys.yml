@@ -14,7 +14,7 @@ keyboard:
   search: [S, AC Search]
   fullscreen: [F]
   play_pause: [Space, MediaPlayPause]
-  previous: [MediaTrackPrevious]  # episode
+  previous: [MediaTrackPrevious]  # chapter, then episode
   next: [MediaTrackNext]
   volume_up: [VolumeUp]
   volume_down: [VolumeDown]

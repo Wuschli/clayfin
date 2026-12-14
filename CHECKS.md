@@ -82,9 +82,14 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       inactive, but DP-1 still `enabled` and `dpms=On`, although `ExecStopPost` ran `tv-hdmi-power.sh off`.
       Suspected: systemd resets the TTY afterwards, which unblanks the console. Needs `sudo` to test.
 
-## Pause screen (not yet pushed)
+## Pause screen (a6fabf4)
 
 - [ ] On pause, title, clock and "ends at … · … left" show at the top, and the controls stay until playback
       goes on; the clock is right (time zone of media-pc) and moves on while paused.
 - [ ] After 5 minutes paused, or on the start page, the picture dims; the next key of the remote only brings
       it back (a paused video stays paused).
+
+## Previous and next (not yet pushed)
+
+- [ ] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
+      chapter), and after the last / before the first one to the next / previous episode.
