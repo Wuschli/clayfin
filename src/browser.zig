@@ -9,6 +9,9 @@ const Search = @import("search.zig").Search;
 const QuickConnect = @import("quickconnect.zig").QuickConnect;
 const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
+const textWidth = @import("text.zig").drawnWidth;
+const pause = @import("pause.zig");
+const clock = @import("clock.zig");
 const jellyfin = @import("jellyfin.zig");
 const Images = @import("images.zig").Images;
 const mouse = @import("mouse.zig");
@@ -987,22 +990,34 @@ pub const Browser = struct {
         return name;
     }
 
-    fn detail(self: *Browser, item: jellyfin.Item) []const u8 {
+    /// The selected one says how long it takes from now and when it would end.
+    fn detail(self: *Browser, item: jellyfin.Item, selected: bool) []const u8 {
         const a = self.frame.allocator();
-        const text = self.facts(item);
+        const text = if (selected) self.endFacts(item) orelse self.facts(item) else self.facts(item);
         if (item.folder() or !item.played()) return text;
         if (text.len == 0) return "Played";
         return std.fmt.allocPrint(a, "Played  ·  {s}", .{text}) catch text;
     }
 
+    fn endFacts(self: *Browser, item: jellyfin.Item) ?[]const u8 {
+        const t = item.timing() orelse return null;
+        const a = self.frame.allocator();
+        var buf: [64]u8 = undefined;
+        const end = pause.untilEnd(&buf, t.duration, t.position);
+        const year = if (item.is("Movie")) item.ProductionYear else null;
+        if (year) |y| return std.fmt.allocPrint(a, "{d}  ·  {s}", .{ y, end }) catch null;
+        return a.dupe(u8, end) catch null;
+    }
+
     fn facts(self: *Browser, item: jellyfin.Item) []const u8 {
         const a = self.frame.allocator();
-        if (!item.folder()) if (item.RunTimeTicks) |ticks| {
-            const minutes = @divTrunc(ticks, 10_000_000 * 60);
-            const year = if (std.mem.eql(u8, item.Type, "Movie")) item.ProductionYear else null;
-            if (year) |y| return std.fmt.allocPrint(a, "{d}  ·  {d} min", .{ y, minutes }) catch "";
-            return std.fmt.allocPrint(a, "{d} min", .{minutes}) catch "";
-        };
+        if (item.timing()) |t| {
+            var buf: [24]u8 = undefined;
+            const minutes = clock.length(&buf, clock.wholeMinutes(t.duration));
+            const year = if (item.is("Movie")) item.ProductionYear else null;
+            if (year) |y| return std.fmt.allocPrint(a, "{d}  ·  {s}", .{ y, minutes }) catch "";
+            return a.dupe(u8, minutes) catch "";
+        }
         if (item.ProductionYear) |y| return std.fmt.allocPrint(a, "{d}", .{y}) catch "";
         return "";
     }
@@ -1192,8 +1207,8 @@ pub const Browser = struct {
     fn cardSize(kind: RowKind) struct { w: f32, h: f32, labels: f32 } {
         return switch (kind) {
             .libraries => .{ .w = 200, .h = 56, .labels = 0 },
-            .wide => .{ .w = 240, .h = 135, .labels = 46 },
-            .posters => .{ .w = 140, .h = 210, .labels = 46 },
+            .wide => .{ .w = 240, .h = 135, .labels = 66 },
+            .posters => .{ .w = 140, .h = 210, .labels = 66 },
         };
     }
 
@@ -1378,6 +1393,14 @@ pub const Browser = struct {
             "";
         const played = !item.folder() and item.played();
         self.textLine(if (played) std.fmt.allocPrint(a, "Played  ·  {s}", .{second}) catch second else second, 13 * s, ui.grey, w, 18 * s);
+        // Below the selected one, how long it takes and when it would end. It
+        // may reach under the next card, whose third line is empty.
+        if (active) if (item.timing()) |t| {
+            const buf = a.alloc(u8, 64) catch return ui.close();
+            ui.open(line(w, 20 * s));
+            ui.text(pause.untilEnd(buf, t.duration, t.position), 13 * s, ui.white);
+            ui.close();
+        };
         ui.close();
     }
 
@@ -1404,7 +1427,9 @@ pub const Browser = struct {
             row.layout.padding.left = @intFromFloat(16 * s);
             row.layout.childGap = @intFromFloat(16 * s);
             ui.open(row);
-            const side = 180 * s;
+            const right_text = self.detail(item, active);
+            // The end time of the selected one takes the room it needs, up to half.
+            const side = std.math.clamp(textWidth(right_text, 20 * s) + 4 * s, 180 * s, inner / 2);
             const name_w = @max(inner - side - 48 * s, 1);
             ui.open(line(name_w, row_h));
             ui.text(fit(a, self.label(item), 24 * s, name_w), 24 * s, ui.white);
@@ -1412,7 +1437,7 @@ pub const Browser = struct {
             var right = ui.box(side, row_h, ui.none, 0);
             right.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_RIGHT, .y = c.CLAY_ALIGN_Y_CENTER };
             ui.open(right);
-            ui.text(self.detail(item), 20 * s, if (active) ui.white else ui.grey);
+            ui.text(fit(a, right_text, 20 * s, side), 20 * s, if (active) ui.white else ui.grey);
             ui.close();
             ui.close();
         }

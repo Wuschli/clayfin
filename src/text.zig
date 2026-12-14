@@ -155,6 +155,16 @@ pub fn iterate(slice: c.Clay_StringSlice) std.unicode.Utf8Iterator {
     return view.iterator();
 }
 
+/// How wide `string` is drawn, in pixels.
+pub fn drawnWidth(string: []const u8, size: f32) f32 {
+    const px: u16 = @intFromFloat(@max(size, 1));
+    var w: f32 = 0;
+    const view = std.unicode.Utf8View.init(string) catch return 0;
+    var it = view.iterator();
+    while (it.nextCodepoint()) |cp| w += glyph(px, cp).advance;
+    return w;
+}
+
 /// Shortens `string` with an ellipsis if it is wider than `max` pixels.
 pub fn fit(arena: std.mem.Allocator, string: []const u8, size: f32, max: f32) []const u8 {
     const px: u16 = @intFromFloat(@max(size, 1));

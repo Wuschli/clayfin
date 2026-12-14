@@ -47,6 +47,17 @@ pub const Item = struct {
         return !item.folder() and (data.PlaybackPositionTicks orelse 0) > 0;
     }
 
+    /// Length and where it was stopped, in seconds; null for folders and
+    /// videos without a known length.
+    pub fn timing(item: Item) ?struct { duration: f64, position: f64 } {
+        if (item.folder()) return null;
+        const ticks = item.RunTimeTicks orelse return null;
+        if (ticks <= 0) return null;
+        const at = if (item.started()) item.UserData.?.PlaybackPositionTicks.? else 0;
+        const per: f64 = ticks_per_second;
+        return .{ .duration = @as(f64, @floatFromInt(ticks)) / per, .position = @as(f64, @floatFromInt(@min(at, ticks))) / per };
+    }
+
     pub fn is(item: Item, kind: []const u8) bool {
         return std.mem.eql(u8, item.Type, kind);
     }

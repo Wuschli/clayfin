@@ -5,6 +5,8 @@ const c = @import("c");
 const ui = @import("ui.zig");
 const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
+const pause = @import("pause.zig");
+const clock = @import("clock.zig");
 const Images = @import("images.zig").Images;
 const mouse = @import("mouse.zig");
 const Scroll = @import("scroll.zig").Scroll;
@@ -336,12 +338,13 @@ pub const Search = struct {
             labels.layout.childGap = @intFromFloat(4 * s);
             ui.open(labels);
             ui.text(fit(a, item.Name orelse "?", 22 * s, text_w), 22 * s, ui.white);
-            ui.text(fit(a, facts(a, item) catch "", 16 * s, text_w), 16 * s, if (active) ui.white else ui.grey);
+            ui.text(fit(a, facts(a, item, active) catch "", 16 * s, text_w), 16 * s, if (active) ui.white else ui.grey);
             ui.close();
         }
     }
 
-    fn facts(a: std.mem.Allocator, item: jellyfin.Item) ![]const u8 {
+    /// With the end time for the selected one.
+    fn facts(a: std.mem.Allocator, item: jellyfin.Item, selected: bool) ![]const u8 {
         const dot = "  ·  ";
         var out: std.Io.Writer.Allocating = .init(a);
         const w = &out.writer;
@@ -353,9 +356,15 @@ pub const Search = struct {
             try w.writeAll(if (item.is("Series")) "Show" else item.Type);
             if (item.ProductionYear) |year| try w.print(dot ++ "{d}", .{year});
         }
-        if (!item.folder()) if (item.RunTimeTicks) |ticks| {
-            try w.print(dot ++ "{d} min", .{@divTrunc(ticks, jellyfin.ticks_per_second * 60)});
+        if (selected) if (item.timing()) |t| {
+            var buf: [64]u8 = undefined;
+            try w.print(dot ++ "{s}", .{pause.untilEnd(&buf, t.duration, t.position)});
+            return out.written();
         };
+        if (item.timing()) |t| {
+            var buf: [24]u8 = undefined;
+            try w.print(dot ++ "{s}", .{clock.length(&buf, clock.wholeMinutes(t.duration))});
+        }
         return out.written();
     }
 };

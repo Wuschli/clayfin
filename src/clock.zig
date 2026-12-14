@@ -29,6 +29,19 @@ pub fn endsAt(now_minute: i64, now_second: i64, seconds: f64) i64 {
     return now_minute + @divTrunc(total, 60);
 }
 
+/// What a video before its start takes and when it would end:
+/// "1 h 52 min  ·  ends at 22:41", or "34 min left  ·  ends at 22:41" when it
+/// was stopped `position` seconds in.
+pub fn untilEnd(buf: []u8, now_minute: i64, now_second: i64, duration: f64, position: f64) []const u8 {
+    const left = @max(duration - @max(position, 0), 0);
+    var len_buf: [24]u8 = undefined;
+    var end_buf: [8]u8 = undefined;
+    const rest = length(&len_buf, wholeMinutes(left));
+    const end = timeOfDay(&end_buf, endsAt(now_minute, now_second, left));
+    const suffix = if (position > 0) " left" else "";
+    return std.fmt.bufPrint(buf, "{s}{s}  ·  ends at {s}", .{ rest, suffix, end }) catch "";
+}
+
 test timeOfDay {
     var buf: [8]u8 = undefined;
     try std.testing.expectEqualStrings("22:41", timeOfDay(&buf, 22 * 60 + 41));
@@ -53,4 +66,12 @@ test endsAt {
     try std.testing.expectEqual(22 * 60 + 41, endsAt(22 * 60 + 40, 50, 15));
     try std.testing.expectEqual(22 * 60 + 40, endsAt(22 * 60 + 40, 50, 9));
     try std.testing.expectEqual(23 * 60 + 40, endsAt(22 * 60 + 40, 0, 3600));
+}
+
+test untilEnd {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("1 h 52 min  ·  ends at 22:41", untilEnd(&buf, 20 * 60 + 49, 0, 112 * 60, 0));
+    try std.testing.expectEqualStrings("34 min left  ·  ends at 23:55", untilEnd(&buf, 23 * 60 + 21, 0, 60 * 60, 26 * 60));
+    // Past midnight.
+    try std.testing.expectEqualStrings("2 h  ·  ends at 01:00", untilEnd(&buf, 23 * 60, 0, 2 * 3600, 0));
 }

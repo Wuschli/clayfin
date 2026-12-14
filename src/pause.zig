@@ -13,8 +13,10 @@ pub var dimmed = false;
 /// Whether the screen may dim now, and since when nothing happened (SDL ticks).
 var allowed = false;
 var quiet_since: u64 = 0;
-/// The minute of the day the clock showed last.
+/// The minute of the day the clock showed last, and whether the last frame
+/// showed a time that depends on it (the clock, an end time).
 var shown_minute: i64 = -1;
+var clock_shown = false;
 
 /// A key, a click or a command from another device. Returns true if the
 /// picture was dimmed: then that is all it does.
@@ -47,7 +49,7 @@ pub fn deadline() u64 {
     return quiet_since + dim_after_ms;
 }
 
-const Now = struct { minute: i64, second: i64 };
+pub const Now = struct { minute: i64, second: i64 };
 
 fn wallClock() Now {
     var t: c.SDL_Time = 0;
@@ -61,9 +63,33 @@ pub fn nextMinute() u64 {
     return c.SDL_GetTicks() + @as(u64, @intCast(60 - wallClock().second)) * std.time.ms_per_s;
 }
 
+/// Before the elements of a frame are declared.
+pub fn beginFrame() void {
+    clock_shown = false;
+}
+
+/// The time of day for a frame that shows it or something that follows from it.
+pub fn wallNow() Now {
+    const t = wallClock();
+    shown_minute = t.minute;
+    clock_shown = true;
+    return t;
+}
+
+/// Whether the last frame showed the time of day, so it is redrawn each minute.
+pub fn showsClock() bool {
+    return clock_shown;
+}
+
 /// Whether the clock would show another minute than in the last frame.
 pub fn minuteChanged() bool {
-    return wallClock().minute != shown_minute;
+    return clock_shown and wallClock().minute != shown_minute;
+}
+
+/// "1 h 52 min  ·  ends at 22:41" for a video of `duration` seconds, stopped at `position`.
+pub fn untilEnd(buf: []u8, duration: f64, position: f64) []const u8 {
+    const t = wallNow();
+    return clock.untilEnd(buf, t.minute, t.second, duration, position);
 }
 
 pub const Info = struct {
@@ -84,8 +110,7 @@ const quiet = c.Clay_Color{ .r = 215, .g = 215, .b = 222, .a = 255 };
 
 /// The line at the top, over a shade that fades out downwards.
 pub fn layout(info: Info, w: f32, s: f32) void {
-    const t = wallClock();
-    shown_minute = t.minute;
+    const t = wallNow();
 
     // Strips of whole pixels, small enough that no steps show.
     const strip_h = @max(@round(2 * s), 1);

@@ -29,8 +29,9 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Buttons "Previous episode" (left edge) and "Next episode" (right edge) of the controls, when there is
       one; the chapter buttons ⏮/⏭ only show in videos with chapters. In the credits "Next episode" replaces
       the offer above the bar: it shows alone without the controls, focused, and select starts it.
-- [ ] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
-      22:41", so it is known before the start; Enter still plays at once (no detail page).
+- [x] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
+      22:41", so it is known before the start; Enter still plays at once (no detail page). Also in lists and
+      search, for the selected row; a started video shows "34 min left · ends at …". Shows and folders get none.
 - [ ] Wake-on-LAN for the server, when it does not answer (see below).
 - [ ] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
 - [ ] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).

@@ -770,6 +770,7 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
     mouse.begin();
     scroll.begin();
     ui.begin();
+    pause.beginFrame();
     if (idle) {
         browser.layout(w, h);
     } else if (overlay or anyOffer() or inCredits()) {
@@ -1112,8 +1113,8 @@ pub fn main(init: std.process.Init) !u8 {
         if (seek.target != null) deadline = @min(deadline, seek.send_at);
         if (notice_until != 0) deadline = @min(deadline, notice_until);
         deadline = @min(deadline, pause.deadline());
-        // The clock at the top; while a video runs, its frames redraw it.
-        if (showInfo() and paused) deadline = @min(deadline, pause.nextMinute());
+        // The clock at the top, end times on the pages; while a video runs, its frames redraw it.
+        if (pause.showsClock() and (idle or paused)) deadline = @min(deadline, pause.nextMinute());
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
         else if (deadline != std.math.maxInt(u64))
@@ -1349,7 +1350,7 @@ pub fn main(init: std.process.Init) !u8 {
             dirty = true;
         }
         if (pause.update(idle or paused)) dirty = true;
-        if (showInfo() and paused and pause.minuteChanged()) dirty = true;
+        if ((idle or paused) and pause.minuteChanged()) dirty = true;
         if (volume.expired()) {
             volume.save(init.io);
             if (idle or paused) dirty = true;
