@@ -131,7 +131,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] Opening an app and coming back while the mode is switched: the app and Clayfin show at the normal mode.
 - [ ] Without the line, or with `refresh_rate: fixed`: everything stays at 60 Hz as before.
 
-## Icons from Lucide (not yet committed)
+## Icons from Lucide (cfe750e)
 
 - [ ] The player's buttons, the search button and the volume indicator show Lucide's icons, sharp at the
       TV's resolution (no blur, no cut-off edges).
