@@ -89,7 +89,12 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] After 5 minutes paused, or on the start page, the picture dims; the next key of the remote only brings
       it back (a paused video stays paused).
 
-## Previous and next (not yet pushed)
+## Previous and next (4ee9f92, ebc9b09)
 
 - [ ] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
       chapter), and after the last / before the first one to the next / previous episode.
+- [ ] An episode has "Previous episode" at the left end and "Next episode" at the right end of the buttons
+      (if there is one), and they start that one; ⏮/⏭ only show in videos with chapters.
+- [ ] In the credits (Intro Skipper), only "Next episode" shows at the bottom right, OK starts it and the
+      episode counts as watched; another key brings the other buttons.
+- [ ] The phone's fast forward and rewind buttons seek by 10 s.

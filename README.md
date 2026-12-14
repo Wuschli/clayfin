@@ -89,12 +89,15 @@ the video would end show at the top.
 The buttons for previous and next (and the remote's or keyboard's media keys) jump to the neighbouring
 chapter, and before the first or after the last one to the previous or next episode; videos without
 chapters go to the episode at once. A few seconds into a chapter, previous goes back to its start.
+Episodes have buttons "Previous episode" at the left end and "Next episode" at the right end, if there is
+one; the buttons for previous and next only show in videos with chapters.
 During a recap, intro or the credits a button above the progress bar skips them. From the start of the credits,
-episodes also get a button for the next episode, which is focused; it marks the current one as watched.
-"Skip credits" then only remains if something follows them, such as a scene or a preview.
-While the controls are hidden, select presses the focused button; with the controls, Up from the progress bar
-reaches them and Left/Right choose between two. This needs a plugin on the server that finds these parts,
-such as Intro Skipper (Jellyfin 10.10 or newer).
+"Next episode" stays on the screen also without the controls, and is focused: select starts the next episode
+and marks the current one as watched; any other key brings the other buttons. "Skip credits" then only
+remains if something follows them, such as a scene or a preview.
+Otherwise, while the controls are hidden, select presses the skip button; with the controls, Up from the
+progress bar reaches it. This needs a plugin on the server that finds these parts, such as Intro Skipper
+(Jellyfin 10.10 or newer).
 The volume keys change the volume of the system: PipeWire's default output, through `wpctl` (from WirePlumber),
 in steps of 5 up to 100%. PipeWire remembers it, and apps play at the same volume. mpv itself stays at 100.
 Without PipeWire, Clayfin changes mpv's volume instead and remembers it in `~/.local/state/clayfin/volume`;

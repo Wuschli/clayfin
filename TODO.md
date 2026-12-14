@@ -26,6 +26,9 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
 - [x] Previous and next (buttons and remote) jump between chapters first, then to the neighbouring episode.
       The phone's NextTrack/PreviousTrack still go to the episode; its Rewind/FastForward seek by 10 s.
+- [x] Buttons "Previous episode" (left edge) and "Next episode" (right edge) of the controls, when there is
+      one; the chapter buttons ⏮/⏭ only show in videos with chapters. In the credits "Next episode" replaces
+      the offer above the bar: it shows alone without the controls, focused, and select starts it.
 - [ ] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
       22:41", so it is known before the start; Enter still plays at once (no detail page).
 - [ ] Wake-on-LAN for the server, when it does not answer (see below).

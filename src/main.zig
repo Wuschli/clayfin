@@ -26,11 +26,11 @@ const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
 const Row = enum { offers, bar, buttons };
-const Offer = enum { skip, next_episode };
-const Button = enum { previous, play, next, stop, audio, subtitles };
+/// In the credits, the button for the next episode is offered instead.
+const Offer = enum { skip };
+const Button = enum { previous_episode, previous, play, next, stop, audio, subtitles, next_episode };
 var row: Row = .bar;
 var selected: Button = .play;
-var offer: Offer = .skip; // focused in `offers`
 /// Leaves the credits for the next episode, so this one counts as watched.
 var finished = false;
 var paused = false;
@@ -120,9 +120,11 @@ fn onClayError(err: c.Clay_ErrorData) callconv(.c) void {
 fn available(button: Button) bool {
     const video = playing orelse return false;
     return switch (button) {
-        // Also between chapters.
-        .previous => video.previous != null or video.chapters.len > 0,
-        .next => video.next != null or video.chapters.len > 0,
+        // Between chapters; without them they would do the same as the
+        // buttons for the episodes.
+        .previous, .next => video.chapters.len > 0,
+        .previous_episode => video.previous != null,
+        .next_episode => video.next != null,
         else => true,
     };
 }
@@ -185,39 +187,18 @@ fn inCredits() bool {
     return false;
 }
 
-fn offered(o: Offer) bool {
-    return switch (o) {
-        .skip => skippable() != null,
-        .next_episode => inCredits(),
-    };
-}
-
 fn anyOffer() bool {
-    return offered(.skip) or offered(.next_episode);
-}
-
-/// Focuses the next episode if there is one, it is what most want.
-fn focusOffer() void {
-    offer = if (offered(.next_episode)) .next_episode else .skip;
-}
-
-/// Left and right between two offers. With a single one they seek, as on the bar.
-fn moveOffer(to: Offer) bool {
-    if (row != .offers or !offered(.skip) or !offered(.next_episode)) return false;
-    offer = to;
-    return true;
+    return skippable() != null;
 }
 
 /// After the position changed.
 fn checkOffers() void {
-    if (!offered(offer)) focusOffer();
     if (row == .offers and !anyOffer()) row = .bar;
 }
 
 fn pressOffer(mpv: *c.mpv_handle, o: Offer) void {
     switch (o) {
         .skip => skipSegment(mpv),
-        .next_episode => skip(mpv, .next),
     }
 }
 
@@ -327,11 +308,11 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
             .down => if (!seekChapter(-1)) {
                 row = if (row == .offers) .bar else .buttons;
             },
-            .left => if (row == .buttons) moveFocus(-1) else if (!moveOffer(.skip)) seek.by(-10, position, duration),
-            .right => if (row == .buttons) moveFocus(1) else if (!moveOffer(.next_episode)) seek.by(10, position, duration),
+            .left => if (row == .buttons) moveFocus(-1) else seek.by(-10, position, duration),
+            .right => if (row == .buttons) moveFocus(1) else seek.by(10, position, duration),
             .play_pause => command(mpv, &.{ "cycle", "pause" }),
             .select => switch (row) {
-                .offers => pressOffer(mpv, offer),
+                .offers => pressOffer(mpv, .skip),
                 .bar => command(mpv, &.{ "cycle", "pause" }),
                 .buttons => press(mpv, selected),
             },
@@ -358,10 +339,15 @@ fn showOverlay() bool {
     hide_at = c.SDL_GetTicks() + overlay_ms;
     if (overlay) return false;
     overlay = true;
-    // Select skips right away, as long as there is something to skip.
-    row = if (anyOffer()) .offers else .bar;
-    focusOffer();
     selected = .play;
+    if (inCredits()) {
+        // The next episode is what most want; select starts it right away.
+        row = .buttons;
+        selected = .next_episode;
+    } else {
+        // Select skips right away, as long as there is something to skip.
+        row = if (anyOffer()) .offers else .bar;
+    }
     return true;
 }
 
@@ -373,6 +359,8 @@ fn press(mpv: *c.mpv_handle, button: Button) void {
         .subtitles => toggleMenu(mpv, .sub),
         .previous => jump(mpv, .previous),
         .next => jump(mpv, .next),
+        .previous_episode => skip(mpv, .previous),
+        .next_episode => skip(mpv, .next),
     }
 }
 
@@ -650,8 +638,36 @@ fn clickVideo(mpv: *c.mpv_handle, window: *c.SDL_Window, clicks: u8) !void {
 }
 
 fn drawButton(button: Button, s: f32) void {
-    const focused = row == .buttons and selected == button;
+    // Without the controls only the next episode shows, and select presses it.
+    const focused = if (overlay) row == .buttons and selected == button else button == .next_episode;
     const target: mouse.Target = .{ .button = @intFromEnum(button) };
+    if (button == .previous_episode or button == .next_episode) {
+        // Words, as the icons of `previous` and `next` mean chapters first.
+        var pill = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
+        pill.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
+        const p: u16 = @intFromFloat(24 * s);
+        pill.layout.padding = .{ .left = p, .right = p, .top = 0, .bottom = 0 };
+        pill.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+        pill.layout.childGap = @intFromFloat(12 * s);
+        // At the edges of the line, the others stay centred.
+        const edge: c.Clay_FloatingAttachPointType = if (button == .next_episode) c.CLAY_ATTACH_POINT_RIGHT_CENTER else c.CLAY_ATTACH_POINT_LEFT_CENTER;
+        pill.floating.attachTo = c.CLAY_ATTACH_TO_PARENT;
+        pill.floating.attachPoints = .{ .element = edge, .parent = edge };
+        mouse.spot(&pill, target);
+        ui.open(pill);
+        const next = button == .next_episode;
+        if (next) ui.text("Next episode", 20 * s, ui.white);
+        var icon = std.mem.zeroes(c.Clay_ElementDeclaration);
+        icon.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+        ui.open(icon);
+        if (!next) ui.leaf(ui.box(3 * s, 14 * s, ui.white, s));
+        triangle(12 * s, 14 * s, if (next) &renderer.triangle_right else &renderer.triangle_left);
+        if (next) ui.leaf(ui.box(3 * s, 14 * s, ui.white, s));
+        ui.close();
+        if (!next) ui.text("Previous episode", 20 * s, ui.white);
+        ui.close();
+        return;
+    }
     var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
     mouse.spot(&d, target);
     d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
@@ -686,6 +702,7 @@ fn drawButton(button: Button, s: f32) void {
             ui.close();
         },
         .subtitles => ui.text("CC", 19 * s, if (tracks.active() or focused) ui.white else ui.grey),
+        .previous_episode, .next_episode => unreachable,
     }
 }
 
@@ -697,13 +714,12 @@ fn drawOffers(w: f32, s: f32) void {
     ui.open(line);
     defer ui.close();
     for (std.enums.values(Offer)) |o| {
-        if (!offered(o)) continue;
         const label = switch (o) {
-            .skip => skippable().?.kind.label(),
-            .next_episode => "Next episode",
+            .skip => (skippable() orelse continue).kind.label(),
         };
-        // Without the controls select presses it, so it is focused then as well.
-        const focused = offer == o and (!overlay or row == .offers);
+        // Without the controls select presses it, so it is focused then as well,
+        // unless select starts the next episode.
+        const focused = if (overlay) row == .offers else !inCredits();
         const target: mouse.Target = .{ .offer = @intFromEnum(o) };
         var d = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
         d.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
@@ -714,6 +730,21 @@ fn drawOffers(w: f32, s: f32) void {
         ui.open(d);
         ui.text(label, 20 * s, ui.white);
         ui.close();
+    }
+}
+
+/// A line of width `w`: the episodes at its edges, the others centred. Without
+/// the controls only the next episode, in the credits.
+fn drawButtons(w: f32, s: f32) void {
+    var line = ui.box(w, 52 * s, ui.none, 0);
+    line.layout.childAlignment.x = c.CLAY_ALIGN_X_CENTER;
+    line.layout.childGap = @intFromFloat(16 * s);
+    ui.open(line);
+    defer ui.close();
+    for (std.enums.values(Button)) |button| {
+        if (!available(button)) continue;
+        if (!overlay and (button != .next_episode or !inCredits())) continue;
+        drawButton(button, s);
     }
 }
 
@@ -741,7 +772,7 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
     ui.begin();
     if (idle) {
         browser.layout(w, h);
-    } else if (overlay or anyOffer()) {
+    } else if (overlay or anyOffer() or inCredits()) {
         const s = h / 720; // same proportions on every screen
         const side: u16 = @intFromFloat(64 * s);
         const edge: u16 = @intFromFloat(48 * s);
@@ -760,8 +791,9 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
         if (overlay) tracks.layout(track_w, h - (if (offers) 296 * s else 220 * s) - (if (showInfo()) 110 * s else 0), s);
         if (offers) drawOffers(track_w, s);
         if (!overlay) {
-            // Where bar and buttons would be, so the button stays in place.
-            ui.leaf(ui.box(1, thick + 24 * s + 52 * s, ui.none, 0));
+            // Where the bar would be, so the buttons stay in place.
+            ui.leaf(ui.box(1, thick, ui.none, 0));
+            drawButtons(track_w, s);
             ui.close();
             return finishLayout(w, h);
         }
@@ -777,13 +809,7 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
         }
         ui.close();
 
-        var buttons = std.mem.zeroes(c.Clay_ElementDeclaration);
-        buttons.layout.childGap = @intFromFloat(16 * s);
-        ui.open(buttons);
-        for (std.enums.values(Button)) |button| {
-            if (available(button)) drawButton(button, s);
-        }
-        ui.close();
+        drawButtons(track_w, s);
         ui.close();
     }
     return finishLayout(w, h);
