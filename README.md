@@ -56,9 +56,12 @@ Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the butto
 Esc/Backspace stops the video, or closes the subtitle menu if it is open.
 The controls hide after 4 s without a key press.
 Episodes have buttons for the previous and next episode; the media keys of a keyboard work as well.
-During a recap, intro or the credits a button above the progress bar skips them. While the controls are hidden,
-select presses it; with the controls, Up from the progress bar reaches it. This needs a plugin on the server
-that finds them, such as Intro Skipper (Jellyfin 10.10 or newer).
+During a recap, intro or the credits a button above the progress bar skips them. From the start of the credits,
+episodes also get a button for the next episode, which is focused; it marks the current one as watched.
+"Skip credits" then only remains if something follows them, such as a scene or a preview.
+While the controls are hidden, select presses the focused button; with the controls, Up from the progress bar
+reaches them and Left/Right choose between two. This needs a plugin on the server that finds these parts,
+such as Intro Skipper (Jellyfin 10.10 or newer).
 The volume keys change the volume of Clayfin (not of the TV).
 It is remembered in `~/.local/state/clayfin/volume` and wins over a `volume` in `mpv.conf`.
 I (or `--stats`) shows frame rate statistics and logs them every second.

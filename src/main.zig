@@ -18,11 +18,15 @@ const mouse = @import("mouse.zig");
 const scroll = @import("scroll.zig");
 const Action = keymap.Action;
 
-/// `skip` is the button above the bar that skips an intro or the like.
-const Row = enum { skip, bar, buttons };
+/// `offers` are the buttons above the bar, which skip an intro or the credits.
+const Row = enum { offers, bar, buttons };
+const Offer = enum { skip, next_episode };
 const Button = enum { previous, play, next, stop, subtitles };
 var row: Row = .bar;
 var selected: Button = .play;
+var offer: Offer = .skip; // focused in `offers`
+/// Leaves the credits for the next episode, so this one counts as watched.
+var finished = false;
 var paused = false;
 var idle = true;
 var position: f64 = 0;
@@ -100,6 +104,7 @@ fn moveFocus(step: i32) void {
 fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     const video = playing orelse return;
     queued = (if (to == .next) video.next else video.previous) orelse return;
+    if (to == .next and inCredits()) finished = true;
     command(mpv, &.{"stop"});
 }
 
@@ -112,9 +117,58 @@ fn skippable() ?jellyfin.Segment {
     for (video.segments) |segment| {
         // Not in its last second, which would hardly be worth it.
         if (position < segment.start or position >= segment.end - 1) continue;
+        // Credits until the end: the next episode does more than ending this one.
+        if (segment.kind == .outro and video.next != null and duration > 0 and segment.end >= duration - 2) continue;
         if (found == null or segment.end > found.?.end) found = segment;
     }
     return found;
+}
+
+/// From the start of the credits on.
+fn inCredits() bool {
+    if (idle) return false;
+    const video = playing orelse return false;
+    if (video.next == null) return false;
+    for (video.segments) |segment| {
+        if (segment.kind == .outro and position >= segment.start) return true;
+    }
+    return false;
+}
+
+fn offered(o: Offer) bool {
+    return switch (o) {
+        .skip => skippable() != null,
+        .next_episode => inCredits(),
+    };
+}
+
+fn anyOffer() bool {
+    return offered(.skip) or offered(.next_episode);
+}
+
+/// Focuses the next episode if there is one, it is what most want.
+fn focusOffer() void {
+    offer = if (offered(.next_episode)) .next_episode else .skip;
+}
+
+/// Left and right between two offers. With a single one they seek, as on the bar.
+fn moveOffer(to: Offer) bool {
+    if (row != .offers or !offered(.skip) or !offered(.next_episode)) return false;
+    offer = to;
+    return true;
+}
+
+/// After the position changed.
+fn checkOffers() void {
+    if (!offered(offer)) focusOffer();
+    if (row == .offers and !anyOffer()) row = .bar;
+}
+
+fn pressOffer(mpv: *c.mpv_handle, o: Offer) void {
+    switch (o) {
+        .skip => skipSegment(mpv),
+        .next_episode => skip(mpv, .next),
+    }
 }
 
 fn skipSegment(mpv: *c.mpv_handle) void {
@@ -174,7 +228,8 @@ fn showOverlay() bool {
     if (overlay) return false;
     overlay = true;
     // Select skips right away, as long as there is something to skip.
-    row = if (skippable() != null) .skip else .bar;
+    row = if (anyOffer()) .offers else .bar;
+    focusOffer();
     selected = .play;
     return true;
 }
@@ -219,7 +274,7 @@ fn clickVideo(mpv: *c.mpv_handle, window: *c.SDL_Window, clicks: u8) !void {
             drag = mouse.fraction(.bar);
         },
         .track => |i| try chooseSubtitles(mpv, subtitles.choose(i)),
-        .skip => skipSegment(mpv),
+        .offer => |i| pressOffer(mpv, @enumFromInt(i)),
         else => {},
     } else if (subtitles.isOpen()) {
         subtitles.close();
@@ -262,22 +317,31 @@ fn drawButton(button: Button, s: f32) void {
 }
 
 /// Right-aligned in a line of width `w`.
-fn drawSkip(segment: jellyfin.Segment, w: f32, s: f32) void {
+fn drawOffers(w: f32, s: f32) void {
     var line = ui.box(w, 52 * s, ui.none, 0);
     line.layout.childAlignment.x = c.CLAY_ALIGN_X_RIGHT;
+    line.layout.childGap = @intFromFloat(16 * s);
     ui.open(line);
     defer ui.close();
-    // Without the controls select skips, so it is focused then as well.
-    const focused = !overlay or row == .skip;
-    var d = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(.skip)) ui.hover else ui.dim, 26 * s);
-    d.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
-    const p: u16 = @intFromFloat(28 * s);
-    d.layout.padding = .{ .left = p, .right = p, .top = 0, .bottom = 0 };
-    d.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
-    mouse.spot(&d, .skip);
-    ui.open(d);
-    ui.text(segment.kind.label(), 20 * s, ui.white);
-    ui.close();
+    for (std.enums.values(Offer)) |o| {
+        if (!offered(o)) continue;
+        const label = switch (o) {
+            .skip => skippable().?.kind.label(),
+            .next_episode => "Next episode",
+        };
+        // Without the controls select presses it, so it is focused then as well.
+        const focused = offer == o and (!overlay or row == .offers);
+        const target: mouse.Target = .{ .offer = @intFromEnum(o) };
+        var d = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
+        d.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
+        const p: u16 = @intFromFloat(28 * s);
+        d.layout.padding = .{ .left = p, .right = p, .top = 0, .bottom = 0 };
+        d.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+        mouse.spot(&d, target);
+        ui.open(d);
+        ui.text(label, 20 * s, ui.white);
+        ui.close();
+    }
 }
 
 fn triangle(w: f32, h: f32, direction: *const renderer.Shape) void {
@@ -294,7 +358,7 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
     ui.begin();
     if (idle) {
         browser.layout(w, h);
-    } else if (overlay or skippable() != null) {
+    } else if (overlay or anyOffer()) {
         const s = h / 720; // same proportions on every screen
         const side: u16 = @intFromFloat(64 * s);
         const edge: u16 = @intFromFloat(48 * s);
@@ -305,12 +369,12 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         root.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_BOTTOM };
         ui.open(root);
 
-        // Padding, gaps, bar and buttons take about 220 units, the skip button 76.
+        // Padding, gaps, bar and buttons take about 220 units, the offers 76.
         const track_w = @max(w - 128 * s, 1);
-        const segment = skippable();
+        const offers = anyOffer();
         const thick: f32 = if (row == .bar) 16 * s else 8 * s;
-        if (overlay) subtitles.layout(track_w, h - (if (segment != null) 296 * s else 220 * s), s);
-        if (segment) |seg| drawSkip(seg, track_w, s);
+        if (overlay) subtitles.layout(track_w, h - (if (offers) 296 * s else 220 * s), s);
+        if (offers) drawOffers(track_w, s);
         if (!overlay) {
             // Where bar and buttons would be, so the button stays in place.
             ui.leaf(ui.box(1, thick + 24 * s + 52 * s, ui.none, 0));
@@ -655,8 +719,8 @@ pub fn main(init: std.process.Init) !void {
                 }
                 const was_idle = idle;
                 if (pollMpv(mpv, &browser) and (overlay or idle or volume.hide_at != 0)) dirty = true;
-                if (!was_idle) reporter.update(position, paused);
-                if (row == .skip and skippable() == null) row = .bar;
+                if (!was_idle) reporter.update(if (finished and duration > 0) duration else position, paused);
+                checkOffers();
                 if (!was_idle and idle) {
                     reporter.stop();
                     if (queued) |item| browser.playNext(item) else browser.playbackEnded();
@@ -693,6 +757,7 @@ pub fn main(init: std.process.Init) !void {
                     command(mpv, &.{ "loadfile", try client.streamUrl(&url, video.id) });
                     command(mpv, &.{ "set", "pause", "no" });
                     reporter.start(video.id, video.ticks);
+                    finished = false;
                     if (video.series) |series| hidden.remove(init.io, series);
                     idle = false;
                     overlay = false;
@@ -724,14 +789,13 @@ pub fn main(init: std.process.Init) !void {
                     if (in_menu) {
                         try chooseSubtitles(mpv, subtitles.handle(a));
                     } else switch (a) {
-                        .up => row = if (row == .buttons or skippable() == null) .bar else .skip,
-                        .down => row = if (row == .skip) .bar else .buttons,
-                        // The skip button is alone in its row, so they seek there as well.
-                        .left => if (row == .buttons) moveFocus(-1) else command(mpv, &.{ "seek", "-10" }),
-                        .right => if (row == .buttons) moveFocus(1) else command(mpv, &.{ "seek", "10" }),
+                        .up => row = if (row == .buttons or !anyOffer()) .bar else .offers,
+                        .down => row = if (row == .offers) .bar else .buttons,
+                        .left => if (row == .buttons) moveFocus(-1) else if (!moveOffer(.skip)) command(mpv, &.{ "seek", "-10" }),
+                        .right => if (row == .buttons) moveFocus(1) else if (!moveOffer(.next_episode)) command(mpv, &.{ "seek", "10" }),
                         .play_pause => command(mpv, &.{ "cycle", "pause" }),
                         .select => switch (row) {
-                            .skip => skipSegment(mpv),
+                            .offers => pressOffer(mpv, offer),
                             .bar => command(mpv, &.{ "cycle", "pause" }),
                             .buttons => press(mpv, selected),
                         },
