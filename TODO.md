@@ -19,6 +19,16 @@
 - [x] Default audio and subtitle tracks by language, in order of preference (see below).
 - [ ] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
 - [ ] Start a video with another audio track than the default, from the context menu (see below).
+- [ ] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
+- [ ] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
+- [ ] HDMI-CEC: switch the TV on and off with Clayfin, and its input to the box (see below).
+- [ ] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
+- [ ] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
+      22:41", so it is known before the start; Enter still plays at once (no detail page).
+- [ ] Wake-on-LAN for the server, when it does not answer (see below).
+- [ ] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
+- [ ] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
+- [ ] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
@@ -80,6 +90,62 @@ In the context menu of a video (where "Play from the beginning", "Reset progress
 - Shows (which start their next episode) and videos with a single audio track do not get the entry.
 - Maybe the same for subtitles later, as a second entry.
 
+## Preview pictures and chapters
+
+Finding a place in a video is the hardest part with a remote; a picture above the bar shows where a seek lands.
+
+- Jellyfin (10.9+) makes trickplay images when it is switched on per library: `GET /Videos/{id}/Trickplay/{width}/{index}.jpg`,
+  tiles of e.g. 10×10 thumbnails at a fixed interval; sizes and interval come with the item (`Trickplay` field).
+- While seeking with Left/Right (and while dragging the bar with the mouse), a thumbnail of the target above
+  the bar, with the time. Seeks gather while the keys come quickly, and only the last one is sent to mpv.
+- Fetched in the background like the covers; without trickplay images only the time is shown.
+- Chapters: marks on the bar from mpv's `chapter-list` (or Jellyfin's `Chapters`), the chapter's name next to
+  the time, and a way to jump to the next or previous chapter (e.g. Up/Down while seeking, to find out).
+
+## Control from the phone
+
+Clayfin as a session that the Jellyfin apps can control, like Jellyfin Desktop: in the phone app "Play on" →
+Clayfin, then pause, seek and volume from there.
+
+- Report the capabilities with `POST /Sessions/Capabilities/Full` (`SupportsMediaControl`, `PlayableMediaTypes`,
+  the commands it supports), then listen on the websocket `/socket` (`api_key`, `deviceId`).
+- Messages: `Play` (list of items, start position, also audio and subtitle stream index), `Playstate`
+  (Pause, Unpause, PlayPause, Stop, Seek, NextTrack, PreviousTrack), `GeneralCommand` (SetVolume, Mute,
+  SetAudioStreamIndex, SetSubtitleStreamIndex, DisplayMessage). Keep alive with `KeepAlive`.
+- The reports that already go out (`/Sessions/Playing…`) show the phone what plays.
+- From an app (`deploy/session.sh`), Clayfin is not running: then nobody listens, which is fine at first.
+- On the TV, a short message which phone started it, so a video does not appear out of nowhere.
+
+## HDMI-CEC
+
+The box tells the TV over HDMI what to do: libcec (`cec-client` for tests), and the box's HDMI port must
+support CEC (on Intel often only with an adapter such as Pulse-Eight's; to find out on media-pc).
+
+- Clayfin starts: switch the TV on and its input to the box ("active source").
+- Power key or quitting: TV to standby. Probably also ends the HDMI signal problem after quitting.
+- Optional: the keys of the TV's own remote arrive as CEC key presses and could act like the other remote.
+- Setting in `config.yml` (`cec: on|off`), because some TVs switch their input at the wrong moment.
+
+## Pause screen
+
+- On pause: the title (series, season and episode), the clock, the time the video would end at
+  ("ends at 22:41") and the remaining time, quietly at the top, without the controls.
+- After a few minutes paused (or idle on the start page) the picture dims, against burn-in on OLED TVs;
+  any key brings it back without doing anything else.
+- The end time is also useful elsewhere: in the controls next to the remaining time.
+- Before the start: below the selected cover (start page, lists, search) "1 h 52 min · ends at 22:41",
+  from `RunTimeTicks`; for a started video the remaining time and its end time.
+
+## Wake-on-LAN
+
+Server: if the server does not answer at startup, send a magic packet and wait (with a message "Waking up the
+server …") before showing the error. `server_mac: aa:bb:cc:dd:ee:ff` in `config.yml`; without it as now.
+
+TV, if it has no CEC but is on the network: `tv_mac:` in `config.yml`, a magic packet when Clayfin starts.
+The TV has to allow it (often "Turn on via Wi-Fi/LAN" or "Quick Start" in its settings) and needs a wired
+connection or Wi-Fi that stays awake. Switching it off over the network needs the vendor's API (LG webOS,
+Samsung, Android TV), so only switching on at first.
+
 ## Starting other apps
 
 Goal: from the start page, open apps such as YouTube that run fullscreen in their own Wayland kiosk
@@ -137,3 +203,15 @@ The app gets all keys, so the way back has to be outside of it:
 
 Locally with cage nested in a window (cage runs as a Wayland client) and a harmless command such as
 `foot`, against the throwaway Jellyfin. Only the final check happens on media-pc, done by the user.
+
+## Display refresh rate
+
+Films run at 23.976 fps; at 60 Hz every fourth frame is shown longer, which makes slow pans judder. Kodi
+switches the display mode to match ("adjust display refresh rate").
+
+- Only with `--drm`: while a video plays, pick the mode with the same resolution and the refresh rate that
+  fits the video (`container-fps`, e.g. 23.976 → 23.976 or 24 Hz, 25 → 50 Hz), back to the normal mode when
+  it stops. Option in `config.yml`, off by default, as the TV goes black for a second or two at each switch.
+- SDL's KMSDRM driver changes modes through `SDL_SetWindowFullscreenMode`; to find out whether that works with
+  mpv's render context, and which modes the TV offers (`/sys/class/drm/card0-DP-1/modes`).
+- HDR output (instead of tone mapping) is related, but depends on the TV and the i915 driver.
