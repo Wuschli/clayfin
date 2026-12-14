@@ -114,8 +114,11 @@ Packages:
 Zig 0.16 comes from ziglang.org. Debian's SDL is too old, so it is built as well:
 
     ./build-sdl.sh && ./build-mpv.sh
-    PKG_CONFIG_PATH=$PWD/mpv-next/lib/pkgconfig zig build -Doptimize=ReleaseSafe
+    zig build -Doptimize=ReleaseSafe
     sudo deploy/install.sh
+
+`zig build` uses the libmpv in `mpv-next/` by itself when it is there; the one of the system lacks the
+gpu-next render API.
 
 That installs to `/opt/clayfin`, settings live in `/etc/clayfin` (also `apps.yml`). `clayfin.service` runs as user `tv`.
 `clayfin-power.service` starts it with the power key of the remote; `quit: [Q, Power]` in `keys.yml` ends it.

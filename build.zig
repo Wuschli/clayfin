@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const mpv_lib = useOwnMpv(b);
 
     const tc = b.addTranslateC(.{
         .root_source_file = b.path("src/c.h"),
@@ -35,6 +36,23 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);
+    if (mpv_lib) |lib| run.setEnvironmentVariable("LD_LIBRARY_PATH", lib);
     if (b.args) |args| run.addArgs(args);
     b.step("run", "Run the app").dependOn(&run.step);
+}
+
+/// Builds against the libmpv of build-mpv.sh in mpv-next/, if it is there: the
+/// one of the system lacks the gpu-next render API. An existing
+/// PKG_CONFIG_PATH is kept behind it. Returns its library directory.
+fn useOwnMpv(b: *std.Build) ?[]const u8 {
+    b.build_root.handle.access(b.graph.io, "mpv-next/lib/pkgconfig/mpv.pc", .{}) catch return null;
+    const lib = b.pathFromRoot("mpv-next/lib");
+    const own = b.pathJoin(&.{ lib, "pkgconfig" });
+    const env = &b.graph.environ_map;
+    const path = if (env.get("PKG_CONFIG_PATH")) |old|
+        if (std.mem.indexOf(u8, old, own) != null) old else b.fmt("{s}:{s}", .{ own, old })
+    else
+        own;
+    env.put("PKG_CONFIG_PATH", path) catch @panic("OOM");
+    return lib;
 }
