@@ -108,3 +108,10 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 - [ ] Below the selected cover on the start page, and in the selected row of lists and search, "1 h 52 min ·
       ends at 22:41" (started videos: "… left"); the end time is right and moves on each minute while idle.
+
+## Surround sound (README)
+
+- [ ] With a surround profile of the HDMI card (`pactl set-card-profile`), a 5.1 film reaches the TV or
+      receiver with all channels, not mixed down to stereo.
+- [ ] Only with an AV receiver: passthrough as the README describes it (`audio-spdif`, `set-sink-formats`);
+      the receiver shows "Dolby Digital", "DTS" or "TrueHD". Not tried anywhere yet.

@@ -166,6 +166,41 @@ another when held; it then acts when let go, or when held long enough:
 The section `apps` holds the keys while an app runs, `close` (back to Clayfin) and `quit`. The script
 reads the input devices itself, so they take the names evtest shows, like `KEY_HOMEPAGE`, also with `hold`.
 
+## Surround sound and an AV receiver
+
+Clayfin plays the file as it is on the server, so the original audio track reaches mpv. mpv decodes it and
+PipeWire sends PCM to the HDMI output. Its default profile is stereo, which mixes 5.1 and 7.1 down to two
+channels. For all channels, choose a surround profile of the card once; WirePlumber keeps it. Run it as
+the user of the session: on the TV `sudo -u tv XDG_RUNTIME_DIR=/run/user/$(id -u tv) pactl …`
+(`pactl` is in `pulseaudio-utils`, it talks to `pipewire-pulse`):
+
+    pactl list cards                     # the card's name and its profiles, e.g. output:hdmi-surround71
+    pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-surround71
+
+That is enough for most receivers: HDMI carries up to 8 channels of lossless PCM, also from TrueHD and
+DTS-HD MA. Passing the compressed track through, for the receiver to decode, is only needed for what PCM
+cannot carry, Dolby Atmos (in TrueHD or E-AC3) and DTS:X, or for the receiver's own processing.
+It needs both:
+
+1. mpv, in `mpv.conf` (in `/etc/clayfin` on the TV), with only the formats the receiver decodes:
+
+       audio-spdif=ac3,eac3,dts,dts-hd,truehd
+
+2. PipeWire: its HDMI output must accept these formats, which it does not by default. The number of the
+   output comes first in `pactl list short sinks`; the formats are separated by `;`. WirePlumber keeps
+   them as well:
+
+       pactl set-sink-formats 57 'pcm; ac3-iec61937; eac3-iec61937; dts-iec61937; dtshd-iec61937; truehd-iec61937'
+
+The formats the receiver accepts are listed in `/proc/asound/card*/eld#*` (`coding_type`), as the receiver
+reported them over HDMI. TrueHD and DTS-HD MA need the full HDMI bandwidth for audio (8 channels at 192 kHz);
+an adapter from DisplayPort to HDMI may not carry that, then only AC3, E-AC3 and DTS get through. The
+receiver's display shows what arrives, such as "Dolby TrueHD" or "Atmos" instead of "Multi Ch PCM".
+
+While a track passes through, the volume keys change nothing that is heard: neither PipeWire nor mpv can
+make a compressed track quieter, only the receiver can. Clayfin's indicator still moves. Tracks in
+other formats, such as AAC, are still decoded and follow the volume keys.
+
 ## On the TV (Debian 13)
 
 Packages:
