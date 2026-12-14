@@ -36,6 +36,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
 - [x] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
 - [x] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
+- [x] Forced subtitles in the language of the audio, when no full subtitles are chosen (see below).
 - [ ] On hold until there is hardware for it: HDMI-CEC, switch the TV on and off with Clayfin, and its
       input to the box (see below).
 - [x] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
@@ -75,8 +76,9 @@ A list of languages in `config.yml`, the first one available wins:
 - Of several tracks in a language: the default one; for subtitles a complete one before a forced one.
 - An answer in the menu is tried after the config's list for the next episodes of the same show, as long
   as Clayfin runs. A track changed by hand during playback is not remembered.
-- Open: forced subtitles (signs, foreign parts) may need their own rule, e.g. always shown when they match
-  the audio language.
+- Forced subtitles (signs, foreign parts): shown when no full subtitles were chosen and they are in the
+  language of the audio (`forced_subtitles: on`, the default). Full subtitles chosen by the lists always win.
+  Not when the phone chose the tracks, nor when subtitles are switched by hand during playback.
 
 ## Quick Connect
 

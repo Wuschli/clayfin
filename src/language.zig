@@ -110,7 +110,8 @@ pub fn writeLabel(w: *std.Io.Writer, label: Label, number: i64) !void {
     } else if (lang) |l| {
         try w.writeAll(l);
     } else try w.print("Track {d}", .{number});
-    if (label.forced) try w.writeAll(" [forced]");
+    const says_forced = if (nonEmpty(label.title)) |title| std.ascii.indexOfIgnoreCase(title, "forced") != null else false;
+    if (label.forced and !says_forced) try w.writeAll(" [forced]");
     if (nonEmpty(label.codec)) |codec| {
         try w.writeAll(" · ");
         for (codec) |ch| try w.writeByte(std.ascii.toUpper(ch));
@@ -164,6 +165,19 @@ pub fn pick(tracks: []const Candidate, wanted: []const []const u8, subtitles: bo
     return .nothing;
 }
 
+/// Without full subtitles: the subtitles that only translate foreign parts
+/// (signs, a language the characters switch to) for audio in `audio_lang`, the
+/// one marked as default first.
+pub fn forcedFor(tracks: []const Candidate, audio_lang: []const u8) ?usize {
+    var found: ?usize = null;
+    for (tracks, 0..) |track, i| {
+        if (!track.forced or !same(track.lang, audio_lang)) continue;
+        if (track.default) return i;
+        if (found == null) found = i;
+    }
+    return found;
+}
+
 /// The audio track the `wanted` languages choose, else the default one or the
 /// first, as mpv would.
 pub fn preferredAudio(tracks: []const Candidate, wanted: []const []const u8) usize {
@@ -197,6 +211,7 @@ test writeLabel {
         .{ .{ .title = "Deutsch", .lang = "ger", .codec = "eac3", .channels = 6 }, "Deutsch (German) · EAC3 5.1" },
         .{ .{ .title = "English", .lang = "eng" }, "English" },
         .{ .{ .lang = "jpn", .forced = true }, "Japanese [forced]" },
+        .{ .{ .title = "German - Forced - SUBRIP", .lang = "ger", .forced = true }, "German - Forced - SUBRIP" },
         .{ .{ .title = "", .lang = "" }, "Track 3" },
         .{ .{ .codec = "aac", .channels = 1 }, "Track 3 · AAC mono" },
     };
@@ -223,6 +238,20 @@ test pick {
     try std.testing.expectEqual(Pick.nothing, pick(&tracks, &.{}, true));
     const only_forced = [_]Candidate{.{ .lang = "eng", .forced = true }};
     try std.testing.expectEqual(Pick{ .index = 0 }, pick(&only_forced, &.{"en"}, true));
+}
+
+test forcedFor {
+    const tracks = [_]Candidate{
+        .{ .lang = "ger" },
+        .{ .lang = "eng", .forced = true },
+        .{ .lang = "ger", .forced = true },
+        .{ .lang = "deu", .forced = true, .default = true },
+    };
+    try std.testing.expectEqual(3, forcedFor(&tracks, "de"));
+    try std.testing.expectEqual(1, forcedFor(&tracks, "eng"));
+    try std.testing.expectEqual(null, forcedFor(&tracks, "jpn"));
+    try std.testing.expectEqual(null, forcedFor(&tracks, ""));
+    try std.testing.expectEqual(2, forcedFor(tracks[0..3], "ger"));
 }
 
 test preferredAudio {

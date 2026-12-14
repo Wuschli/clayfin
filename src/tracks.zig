@@ -40,6 +40,9 @@ const List = struct {
 };
 
 var lists: std.EnumArray(Kind, List) = .initFill(.{});
+/// Bit n: the n-th subtitle added from outside only translates foreign parts.
+/// Jellyfin knows it (`.forced.srt`), mpv's sub-add takes no such flag.
+pub var forced_external: u64 = 0;
 /// Which menu is open.
 var menu: ?Kind = null;
 /// Highlighted entry; for subtitles 0 is "Off", then come the tracks.
@@ -51,6 +54,7 @@ var scroll: Scroll = .{};
 var frame_buf: [16 * 1024]u8 = undefined;
 
 pub fn reset() void {
+    forced_external = 0;
     lists.getPtr(.audio).count = 0;
     lists.getPtr(.sub).count = 0;
     close();
@@ -185,6 +189,17 @@ pub fn has(kind: Kind, id: i64) bool {
     return false;
 }
 
+/// The forced subtitles for audio in `audio_lang`, if there are any.
+pub fn forcedFor(audio_lang: []const u8) ?i64 {
+    const list = lists.getPtr(.sub);
+    var candidates: [64]language.Candidate = undefined;
+    for (list.slice(), 0..) |*track, i| {
+        candidates[i] = .{ .lang = track.lang(), .default = track.default, .forced = track.forced };
+    }
+    const i = language.forcedFor(candidates[0..list.count], audio_lang) orelse return null;
+    return list.items[i].id;
+}
+
 /// mpv's id of the track that plays, if one does.
 pub fn selected(kind: Kind) ?i64 {
     for (lists.getPtr(kind).slice()) |track| {
@@ -230,6 +245,7 @@ pub fn update(node: *const c.mpv_node) void {
     };
     if (node.format != c.MPV_FORMAT_NODE_ARRAY) return;
     const array = node.u.list;
+    var external: u6 = 0; // subtitles added from outside so far
     for (0..@intCast(array.*.num)) |i| {
         const item = array.*.values[i];
         if (item.format != c.MPV_FORMAT_NODE_MAP) continue;
@@ -244,22 +260,26 @@ pub fn update(node: *const c.mpv_node) void {
         track.selected = flag(map, "selected");
         track.default = flag(map, "default");
         track.forced = flag(map, "forced");
+        if (kind == .sub and flag(map, "external")) {
+            if (forced_external >> external & 1 != 0) track.forced = true;
+            external +|= 1;
+        }
         const lang = string(map, "lang") orelse "";
         track.lang_len = if (lang.len <= track.lang_buf.len) lang.len else 0;
         @memcpy(track.lang_buf[0..track.lang_len], lang[0..track.lang_len]);
         var writer = std.Io.Writer.fixed(&track.label_buf);
-        writeLabel(&writer, map, kind, id) catch {}; // too long: cut off
+        writeLabel(&writer, map, kind, id, track.forced) catch {}; // too long: cut off
         track.label_len = validLength(writer.buffered());
         list.count += 1;
     }
 }
 
-fn writeLabel(w: *std.Io.Writer, map: *const c.mpv_node_list, kind: Kind, id: i64) !void {
+fn writeLabel(w: *std.Io.Writer, map: *const c.mpv_node_list, kind: Kind, id: i64, forced: bool) !void {
     const audio = kind == .audio;
     try language.writeLabel(w, .{
         .title = string(map, "title"),
         .lang = string(map, "lang"),
-        .forced = flag(map, "forced"),
+        .forced = forced,
         .codec = if (audio) string(map, "codec") else null,
         .channels = if (audio) int(map, "demux-channel-count") else null,
     }, id);

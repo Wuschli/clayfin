@@ -139,7 +139,7 @@ pub const Home = struct {
 };
 
 /// A subtitle file next to the video, so not part of its stream.
-pub const Subtitle = struct { url: [:0]const u8, title: [:0]const u8, lang: [:0]const u8 };
+pub const Subtitle = struct { url: [:0]const u8, title: [:0]const u8, lang: [:0]const u8, forced: bool = false };
 
 /// A part of a video that can be skipped, as found by a plugin on the server.
 pub const Segment = struct {
@@ -696,6 +696,8 @@ pub const Client = struct {
                     }, 0),
                     .title = try a.dupeZ(u8, stream.DisplayTitle orelse "External"),
                     .lang = try a.dupeZ(u8, stream.Language orelse ""),
+                    // mpv cannot be told, so tracks.zig marks it.
+                    .forced = stream.IsForced orelse false,
                 });
             }
         };

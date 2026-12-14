@@ -27,6 +27,13 @@ If no language of a list is there, the video waits with a menu of its tracks (au
 subtitles with "Off"). Its answer also counts for the next episodes of the same show, until Clayfin quits.
 Without `audio`, mpv chooses; without `subtitles`, videos start without them.
 
+Subtitles that only translate foreign parts (forced: signs, a scene in another language) show whenever no
+full subtitles were chosen (`none`, no `subtitles`, or "Off" in the menu at the start), if they are in the
+language of the audio track. Files and Jellyfin mark them, for files next to the video by `.forced` in the
+name (`Film (2023).de.forced.srt`). Turned off, videos without full subtitles start without any:
+
+    forced_subtitles: off    # default: on
+
 Paused or on the start page, the picture dims after 5 minutes without a key (against burn-in); the next
 key only brings it back. Another time, or `off`:
 

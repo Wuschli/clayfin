@@ -137,3 +137,10 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       TV's resolution (no blur, no cut-off edges).
 - [ ] In an app, the volume indicator (`--volume-overlay`) shows the same loudspeaker icons.
 - [ ] Optional: another `icon_font` in `/etc/clayfin/config.yml` changes the icons; nothing to add otherwise.
+
+## Forced subtitles (not yet committed)
+
+- [ ] A film with forced subtitles in the audio language (e.g. German audio with German signs or foreign
+      scenes) and `subtitles: [none]`: the forced ones show at the start, the subtitle menu marks them.
+- [ ] The same film with full subtitles in the list: the full ones show, not the forced ones.
+- [ ] Optional: `forced_subtitles: off` in `/etc/clayfin/config.yml` starts it without subtitles.

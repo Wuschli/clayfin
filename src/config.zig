@@ -15,6 +15,9 @@ pub const Config = struct {
     subtitles: []const []const u8 = &.{},
     /// Replaces `subtitles` for audio in a language.
     subtitles_for: []const SubtitlesFor = &.{},
+    /// Without full subtitles, those that only translate foreign parts show
+    /// when they are in the language of the audio.
+    forced_subtitles: bool = true,
     /// Paused or on the start page, the picture dims after this many minutes
     /// without a key. 0: never.
     dim_after: u32 = 5,
@@ -122,6 +125,15 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
             config.subtitles = try list(arena, v, number);
         } else if (std.mem.eql(u8, key, "subtitles_for")) {
             section = .rules;
+        } else if (std.mem.eql(u8, key, "forced_subtitles")) {
+            if (std.mem.eql(u8, v, "on")) {
+                config.forced_subtitles = true;
+            } else if (std.mem.eql(u8, v, "off")) {
+                config.forced_subtitles = false;
+            } else {
+                std.log.err("config line {d}: 'forced_subtitles' takes on or off", .{number});
+                return error.InvalidConfig;
+            }
         } else if (std.mem.eql(u8, key, "icons")) {
             section = .icons;
         } else if (std.mem.eql(u8, key, "icon_font")) {
@@ -189,6 +201,7 @@ test parse {
         \\  ja: [en]
         \\  zh: [de, en, none]
         \\dim_after: 10 min
+        \\forced_subtitles: off
         \\server_mac: aa:bb:cc:dd:ee:ff  # NAS
         \\refresh_rate: match
         \\refresh_rate_wait: 5 s
@@ -211,6 +224,7 @@ test parse {
     try std.testing.expectEqualStrings("none", config.subtitlesFor("")[0]);
     try std.testing.expectEqualStrings("x#y", value(" x#y # z"));
     try std.testing.expectEqual(10, config.dim_after);
+    try std.testing.expect(!config.forced_subtitles);
     try std.testing.expectEqual(0xff, config.server_mac.?[5]);
     try std.testing.expect(config.tv_mac == null);
     try std.testing.expect(config.match_refresh_rate);
@@ -224,6 +238,7 @@ test parse {
     const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
     try std.testing.expectEqualStrings("", quick.username);
     try std.testing.expectEqual(5, quick.dim_after);
+    try std.testing.expect(quick.forced_subtitles);
     try std.testing.expectEqualStrings("", quick.icon_font);
     try std.testing.expectEqual(0, quick.icons.len);
     try std.testing.expect(!quick.match_refresh_rate);

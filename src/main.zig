@@ -405,7 +405,10 @@ fn answerMenu(mpv: *c.mpv_handle, choice: tracks.Choice) void {
         .subtitles => {
             switch (choice) {
                 .none => {},
-                .off => remember(&answer_sub, "none"),
+                .off => {
+                    remember(&answer_sub, "none");
+                    showForced(mpv);
+                },
                 .track => |t| remember(&answer_sub, tracks.languageOf(.sub, t.id)),
             }
             finishChoice(mpv);
@@ -486,15 +489,26 @@ fn chooseSubtitles(mpv: *c.mpv_handle) void {
             return finishChoice(mpv);
         } else std.log.warn("mpv: no subtitle track {d}, choosing by language", .{id}),
     };
-    const audio_lang = if (audio_id) |id| tracks.languageOf(.audio, id) else tracks.audioLanguage();
     var buf: [config.max_languages + 1][]const u8 = undefined;
-    const wanted = wantedWith(&buf, settings.subtitlesFor(audio_lang), &answer_sub);
+    const wanted = wantedWith(&buf, settings.subtitlesFor(chosenAudioLanguage()), &answer_sub);
     switch (tracks.pick(.sub, wanted)) {
         .index => |i| setTrack(mpv, .sub, tracks.idAt(.sub, i)),
-        .off => {}, // every video starts without
-        .nothing => if (wanted.len > 0 and tracks.count(.sub) > 0) return ask(mpv, .sub),
+        .off => showForced(mpv), // every video starts without
+        .nothing => if (wanted.len > 0 and tracks.count(.sub) > 0) return ask(mpv, .sub) else showForced(mpv),
     }
     finishChoice(mpv);
+}
+
+fn chosenAudioLanguage() []const u8 {
+    return if (audio_id) |id| tracks.languageOf(.audio, id) else tracks.audioLanguage();
+}
+
+/// No full subtitles were chosen: those that only translate foreign parts, in
+/// the language of the audio.
+fn showForced(mpv: *c.mpv_handle) void {
+    if (!settings.forced_subtitles) return;
+    const id = tracks.forcedFor(chosenAudioLanguage()) orelse return;
+    setTrack(mpv, .sub, id);
 }
 
 /// No preferred language fits: the menu asks, and the video waits.
@@ -1255,6 +1269,9 @@ pub fn main(init: std.process.Init) !u8 {
                         // "auto" only adds them, without selecting one.
                         generation += 1;
                         subs_pending = video.subtitles.len;
+                        for (video.subtitles, 0..) |sub, i| {
+                            if (sub.forced and i < 64) tracks.forced_external |= @as(u64, 1) << @intCast(i);
+                        }
                         for (video.subtitles) |s| commandTagged(mpv, sub_add_tag + generation, &.{ "sub-add", s.url, "auto", s.title, s.lang });
                         chooseAudio(mpv);
                         dirty = true;
