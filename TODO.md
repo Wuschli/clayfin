@@ -17,6 +17,8 @@
       mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
       or off in an app although Clayfin uses the mouse.
 - [x] Default audio and subtitle tracks by language, in order of preference (see below).
+- [ ] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
+- [ ] Start a video with another audio track than the default, from the context menu (see below).
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
@@ -45,6 +47,38 @@ A list of languages in `config.yml`, the first one available wins:
   as Clayfin runs. A track changed by hand during playback is not remembered.
 - Open: forced subtitles (signs, foreign parts) may need their own rule, e.g. always shown when they match
   the audio language.
+
+## Quick Connect
+
+`config.yml` then only needs `server:`. Without `username` and `password`, Clayfin logs in with Quick Connect;
+there is no other way to log in (no on-screen form for name and password).
+
+- A page instead of the start page: the code in large digits, the server and a line such as "Enter this code
+  in Jellyfin: Settings → Quick Connect". Back quits as usual.
+- API: `GET /QuickConnect/Enabled`, `POST /QuickConnect/Initiate` (gives `Code` and `Secret`), then
+  `GET /QuickConnect/Connect?secret=…` every few seconds until `Authenticated`, then
+  `POST /Users/AuthenticateWithQuickConnect` with the secret, which returns the access token.
+- The token is kept in `~/.local/state/clayfin/` (only readable by the user), so the code is needed only once.
+  If the server rejects it later (401, device removed in Jellyfin), the code page appears again.
+- The code expires after a while on the server: then initiate a new one and show it.
+- Quick Connect switched off on the server: a message that says so, and that it has to be enabled in the
+  dashboard (General → Quick Connect).
+- A login in `config.yml` still works as now and wins over a stored token.
+
+## Start with another audio track
+
+In the context menu of a video (where "Play from the beginning", "Reset progress" … are), an entry
+"Audio track…" opens a submenu instead of making the menu longer:
+
+- The submenu lists the audio tracks of the video (language, title, codec, channels, as in the player's
+  audio menu), the one the preferred languages would choose marked. Back returns to the context menu.
+- Choosing one starts the video (resuming as usual) with that track, without asking for the audio
+  language; the subtitles are then chosen by the language of this track (`subtitles_for`).
+- The tracks come from Jellyfin's `MediaStreams` of the first source, before mpv has loaded anything. mpv
+  numbers the audio tracks of the file in the same order (`aid` 1, 2, …), so the position among the
+  audio streams is the track.
+- Shows (which start their next episode) and videos with a single audio track do not get the entry.
+- Maybe the same for subtitles later, as a second entry.
 
 ## Starting other apps
 
