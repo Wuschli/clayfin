@@ -9,7 +9,7 @@ const jellyfin = @import("jellyfin.zig");
 const Browser = @import("browser.zig").Browser;
 const Images = @import("images.zig").Images;
 const Reporter = @import("reporter.zig").Reporter;
-const subtitles = @import("subtitles.zig");
+const tracks = @import("tracks.zig");
 const stats = @import("stats.zig");
 const volume = @import("volume.zig");
 const state = @import("state.zig");
@@ -24,7 +24,7 @@ const Action = keymap.Action;
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
 const Row = enum { offers, bar, buttons };
 const Offer = enum { skip, next_episode };
-const Button = enum { previous, play, next, stop, subtitles };
+const Button = enum { previous, play, next, stop, audio, subtitles };
 var row: Row = .bar;
 var selected: Button = .play;
 var offer: Offer = .skip; // focused in `offers`
@@ -50,6 +50,28 @@ var held: ?struct { pad: bool, code: u32, at: u64, tap: ?Action, hold: Action } 
 /// its repetitions either.
 var raw_down: u16 = 0;
 var always_fullscreen = false; // DRM has no windows
+var settings: config.Config = .{};
+
+/// Choosing the tracks of a new video by language: what it waits for.
+var choosing: enum { off, audio, wait_subtitles, subtitles } = .off;
+/// External subtitles that are still being added. Their replies carry
+/// `sub_add_tag + generation`, so those of an earlier video do not count.
+var subs_pending: usize = 0;
+var generation: u64 = 0;
+const sub_add_tag: u64 = 1 << 32;
+/// The audio track chosen at the start; mpv's track list may not show it yet.
+var audio_id: ?i64 = null;
+/// Playback waits while the start asks for a track.
+var paused_for_choice = false;
+/// Answers to that question, tried for the next episodes of the same show.
+const Answer = struct {
+    buf: [16]u8 = undefined,
+    len: usize = 0,
+};
+var answered_series: [64]u8 = undefined;
+var answered_series_len: usize = 0;
+var answer_audio: Answer = .{};
+var answer_sub: Answer = .{};
 var wake_event: u32 = 0;
 
 fn check(ok: bool) !void {
@@ -254,10 +276,10 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
         if (showOverlay() and a == .down) row = .buttons;
         const in_menu = switch (a) {
             .play_pause, .previous, .next => false, // always work
-            else => subtitles.isOpen(),
+            else => tracks.isOpen(),
         };
         if (in_menu) {
-            try chooseSubtitles(mpv, subtitles.handle(a));
+            answerMenu(mpv, tracks.handle(a));
         } else switch (a) {
             .up => row = if (row == .buttons or !anyOffer()) .bar else .offers,
             .down => row = if (row == .offers) .bar else .buttons,
@@ -295,20 +317,138 @@ fn press(mpv: *c.mpv_handle, button: Button) void {
     switch (button) {
         .play => command(mpv, &.{ "cycle", "pause" }),
         .stop => command(mpv, &.{"stop"}),
-        .subtitles => if (subtitles.isOpen()) subtitles.close() else subtitles.open(),
+        .audio => toggleMenu(mpv, .audio),
+        .subtitles => toggleMenu(mpv, .sub),
         .previous => skip(mpv, .previous),
         .next => skip(mpv, .next),
     }
 }
 
-fn chooseSubtitles(mpv: *c.mpv_handle, choice: subtitles.Choice) !void {
+fn toggleMenu(mpv: *c.mpv_handle, kind: tracks.Kind) void {
+    if (tracks.openKind() == kind) tracks.close() else tracks.open(kind);
+    answerMenu(mpv, .none);
+}
+
+/// `null` turns subtitles off.
+fn setTrack(mpv: *c.mpv_handle, kind: tracks.Kind, id: ?i64) void {
+    var buf: [24]u8 = undefined;
+    const value = if (id) |i| std.fmt.bufPrintZ(&buf, "{d}", .{i}) catch unreachable else "no";
+    command(mpv, &.{ "set", if (kind == .audio) "aid" else "sid", value });
+}
+
+/// After every action on the track menu, also when it closed without a choice.
+fn answerMenu(mpv: *c.mpv_handle, choice: tracks.Choice) void {
     switch (choice) {
         .none => {},
-        .off => command(mpv, &.{ "set", "sid", "no" }),
-        .track => |id| {
-            var buf: [24]u8 = undefined;
-            command(mpv, &.{ "set", "sid", try std.fmt.bufPrintZ(&buf, "{d}", .{id}) });
+        .off => setTrack(mpv, .sub, null),
+        .track => |t| setTrack(mpv, t.kind, t.id),
+    }
+    if (tracks.isAsking()) return;
+    switch (choosing) {
+        .audio => {
+            if (choice == .track) {
+                audio_id = choice.track.id;
+                remember(&answer_audio, tracks.languageOf(.audio, choice.track.id));
+            }
+            choosing = .wait_subtitles;
+            chooseSubtitles(mpv);
         },
+        .subtitles => {
+            switch (choice) {
+                .none => {},
+                .off => remember(&answer_sub, "none"),
+                .track => |t| remember(&answer_sub, tracks.languageOf(.sub, t.id)),
+            }
+            finishChoice(mpv);
+        },
+        .off, .wait_subtitles => {},
+    }
+}
+
+fn sameSeries() bool {
+    const series = (playing orelse return false).series orelse return false;
+    return std.mem.eql(u8, series, answered_series[0..answered_series_len]);
+}
+
+/// Keeps an answer for the rest of the show.
+fn remember(answer: *Answer, lang: []const u8) void {
+    const series = (playing orelse return).series orelse return;
+    if (lang.len == 0 or lang.len > answer.buf.len or series.len > answered_series.len) return;
+    if (!sameSeries()) {
+        answer_audio = .{};
+        answer_sub = .{};
+        @memcpy(answered_series[0..series.len], series);
+        answered_series_len = series.len;
+    }
+    @memcpy(answer.buf[0..lang.len], lang);
+    answer.len = lang.len;
+}
+
+/// The preferred languages, then an earlier answer for this show.
+fn wantedWith(buf: *[config.max_languages + 1][]const u8, list: []const []const u8, answer: *const Answer) []const []const u8 {
+    const n = @min(list.len, config.max_languages);
+    @memcpy(buf[0..n], list[0..n]);
+    if (n == 0 or answer.len == 0 or !sameSeries()) return buf[0..n];
+    buf[n] = answer.buf[0..answer.len];
+    return buf[0 .. n + 1];
+}
+
+fn refreshTracks(mpv: *c.mpv_handle) void {
+    var node: c.mpv_node = undefined;
+    if (c.mpv_get_property(mpv, "track-list", c.MPV_FORMAT_NODE, &node) < 0) return;
+    defer c.mpv_free_node_contents(&node);
+    tracks.update(&node);
+}
+
+/// When the file is loaded: the audio track by language.
+fn chooseAudio(mpv: *c.mpv_handle) void {
+    refreshTracks(mpv);
+    audio_id = null;
+    choosing = .audio;
+    var buf: [config.max_languages + 1][]const u8 = undefined;
+    const wanted = wantedWith(&buf, settings.audio, &answer_audio);
+    switch (tracks.pick(.audio, wanted)) {
+        .index => |i| {
+            audio_id = tracks.idAt(.audio, i);
+            setTrack(mpv, .audio, audio_id);
+        },
+        .off, .nothing => if (wanted.len > 0 and tracks.count(.audio) > 1) return ask(mpv, .audio),
+    }
+    choosing = .wait_subtitles;
+    chooseSubtitles(mpv);
+}
+
+/// Once the audio track and all subtitles are there: the subtitles by language.
+fn chooseSubtitles(mpv: *c.mpv_handle) void {
+    if (choosing != .wait_subtitles or subs_pending > 0) return;
+    refreshTracks(mpv);
+    const audio_lang = if (audio_id) |id| tracks.languageOf(.audio, id) else tracks.audioLanguage();
+    var buf: [config.max_languages + 1][]const u8 = undefined;
+    const wanted = wantedWith(&buf, settings.subtitlesFor(audio_lang), &answer_sub);
+    switch (tracks.pick(.sub, wanted)) {
+        .index => |i| setTrack(mpv, .sub, tracks.idAt(.sub, i)),
+        .off => {}, // every video starts without
+        .nothing => if (wanted.len > 0 and tracks.count(.sub) > 0) return ask(mpv, .sub),
+    }
+    finishChoice(mpv);
+}
+
+/// No preferred language fits: the menu asks, and the video waits.
+fn ask(mpv: *c.mpv_handle, kind: tracks.Kind) void {
+    choosing = if (kind == .audio) .audio else .subtitles;
+    _ = showOverlay();
+    tracks.ask(kind);
+    if (!paused_for_choice) {
+        paused_for_choice = true;
+        command(mpv, &.{ "set", "pause", "yes" });
+    }
+}
+
+fn finishChoice(mpv: *c.mpv_handle) void {
+    choosing = .off;
+    if (paused_for_choice) {
+        paused_for_choice = false;
+        command(mpv, &.{ "set", "pause", "no" });
     }
 }
 
@@ -330,11 +470,12 @@ fn clickVideo(mpv: *c.mpv_handle, window: *c.SDL_Window, clicks: u8) !void {
             row = .bar;
             drag = mouse.fraction(.bar);
         },
-        .track => |i| try chooseSubtitles(mpv, subtitles.choose(i)),
+        .track => |i| answerMenu(mpv, tracks.choose(i)),
         .offer => |i| pressOffer(mpv, @enumFromInt(i)),
         else => {},
-    } else if (subtitles.isOpen()) {
-        subtitles.close();
+    } else if (tracks.isOpen()) {
+        tracks.close();
+        answerMenu(mpv, .none);
     } else {
         // The second click of two undoes the first one.
         command(mpv, &.{ "cycle", "pause" });
@@ -369,7 +510,16 @@ fn drawButton(button: Button, s: f32) void {
             ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
         },
         .stop => ui.leaf(ui.box(18 * s, 18 * s, ui.white, 2 * s)),
-        .subtitles => ui.text("CC", 19 * s, if (subtitles.active() or focused) ui.white else ui.grey),
+        .audio => {
+            // A note: its head, then the stem.
+            var note = std.mem.zeroes(c.Clay_ElementDeclaration);
+            note.layout.childAlignment.y = c.CLAY_ALIGN_Y_BOTTOM;
+            ui.open(note);
+            ui.leaf(ui.box(11 * s, 9 * s, ui.white, 4.5 * s));
+            ui.leaf(ui.box(3 * s, 22 * s, ui.white, s));
+            ui.close();
+        },
+        .subtitles => ui.text("CC", 19 * s, if (tracks.active() or focused) ui.white else ui.grey),
     }
 }
 
@@ -430,7 +580,7 @@ fn layout(browser: *Browser, w: f32, h: f32) c.Clay_RenderCommandArray {
         const track_w = @max(w - 128 * s, 1);
         const offers = anyOffer();
         const thick: f32 = if (row == .bar) 16 * s else 8 * s;
-        if (overlay) subtitles.layout(track_w, h - (if (offers) 296 * s else 220 * s), s);
+        if (overlay) tracks.layout(track_w, h - (if (offers) 296 * s else 220 * s), s);
         if (offers) drawOffers(track_w, s);
         if (!overlay) {
             // Where bar and buttons would be, so the button stays in place.
@@ -464,9 +614,14 @@ fn finishLayout(w: f32, h: f32) c.Clay_RenderCommandArray {
 }
 
 fn command(mpv: *c.mpv_handle, args: []const [*c]const u8) void {
+    commandTagged(mpv, 0, args);
+}
+
+/// The reply event carries `tag`.
+fn commandTagged(mpv: *c.mpv_handle, tag: u64, args: []const [*c]const u8) void {
     var cmd = [_][*c]const u8{null} ** 8; // null-terminated
     @memcpy(cmd[0..args.len], args);
-    _ = c.mpv_command_async(mpv, 0, &cmd);
+    _ = c.mpv_command_async(mpv, tag, &cmd);
 }
 
 // Returns true if something visible changed.
@@ -483,9 +638,17 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                 drag = null;
                 mouse.active = false;
                 mouse.stale = true;
-                subtitles.reset();
+                tracks.reset();
+                choosing = .off;
+                subs_pending = 0;
+                paused_for_choice = false;
             },
             c.MPV_EVENT_FILE_LOADED => file_loaded = true,
+            c.MPV_EVENT_COMMAND_REPLY => {
+                if (e.reply_userdata != sub_add_tag + generation or subs_pending == 0) continue;
+                subs_pending -= 1;
+                chooseSubtitles(mpv); // may ask
+            },
             c.MPV_EVENT_SEEK, c.MPV_EVENT_PLAYBACK_RESTART => {
                 stats.interrupt();
                 continue;
@@ -509,7 +672,7 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                         paused = @as(*c_int, @ptrCast(@alignCast(data))).* != 0;
                         stats.interrupt();
                     },
-                    4 => subtitles.update(@ptrCast(@alignCast(data))),
+                    4 => tracks.update(@ptrCast(@alignCast(data))),
                     5, 6 => {
                         if (e.reply_userdata == 5) {
                             volume.fromMpv(@as(*f64, @ptrCast(@alignCast(data))).*, null);
@@ -567,7 +730,7 @@ pub fn main(init: std.process.Init) !u8 {
             std.process.exit(2);
         }
     }
-    const login = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
+    settings = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
 
     // DRM vs. window is only a choice of SDL video driver.
     if (drm) {
@@ -677,7 +840,7 @@ pub fn main(init: std.process.Init) !u8 {
         _ = c.mpv_observe_property(mpv, 6, "mute", c.MPV_FORMAT_FLAG);
     }
 
-    var client = try jellyfin.Client.init(init.io, gpa, init.arena.allocator(), login);
+    var client = try jellyfin.Client.init(init.io, gpa, init.arena.allocator(), settings);
     defer client.deinit();
     var images: Images = .{ .io = init.io, .gpa = gpa, .client = &client, .wake = wake };
     defer images.deinit();
@@ -697,7 +860,7 @@ pub fn main(init: std.process.Init) !u8 {
         var ev: c.SDL_Event = undefined;
         // Sleeps while there is nothing to do.
         var deadline: u64 = std.math.maxInt(u64);
-        if (overlay and !idle and drag == null) deadline = hide_at;
+        if (overlay and !idle and drag == null and !tracks.isAsking()) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         if (held) |hold| deadline = @min(deadline, hold.at);
         var has = if (dirty)
@@ -785,9 +948,9 @@ pub fn main(init: std.process.Init) !u8 {
                         browser.wheel(mouse.pointed(), right, down);
                         mouse.stale = true;
                         dirty = true;
-                    } else if (subtitles.isOpen()) {
+                    } else if (tracks.isOpen()) {
                         _ = showOverlay();
-                        subtitles.scrollBy(down * scroll.notch);
+                        tracks.scrollBy(down * scroll.notch);
                         dirty = true;
                     } else if (ev.wheel.integer_y != 0) action = if (ev.wheel.integer_y > 0) .volume_up else .volume_down;
                 },
@@ -815,8 +978,14 @@ pub fn main(init: std.process.Init) !u8 {
                 if (images.poll() and idle) dirty = true;
                 if (file_loaded) {
                     file_loaded = false;
-                    // "auto" only adds them, without selecting one.
-                    if (playing) |video| for (video.subtitles) |s| command(mpv, &.{ "sub-add", s.url, "auto", s.title });
+                    if (playing) |video| {
+                        // "auto" only adds them, without selecting one.
+                        generation += 1;
+                        subs_pending = video.subtitles.len;
+                        for (video.subtitles) |s| commandTagged(mpv, sub_add_tag + generation, &.{ "sub-add", s.url, "auto", s.title, s.lang });
+                        chooseAudio(mpv);
+                        dirty = true;
+                    }
                 }
                 if (browser.takeChosen()) |video| {
                     if (playing) |*old| old.deinit();
@@ -834,8 +1003,10 @@ pub fn main(init: std.process.Init) !u8 {
                     var begin: [32]u8 = undefined;
                     _ = c.mpv_set_property_string(mpv, "http-header-fields", try client.streamHeader(&header));
                     _ = c.mpv_set_property_string(mpv, "start", try std.fmt.bufPrintZ(&begin, "{d:.3}", .{position}));
-                    // Every video starts without subtitles.
+                    // Every video starts without subtitles, and with mpv's
+                    // audio track until the languages choose one.
                     _ = c.mpv_set_property_string(mpv, "sid", "no");
+                    _ = c.mpv_set_property_string(mpv, "aid", "auto");
                     command(mpv, &.{ "loadfile", try client.streamUrl(&url, video.id) });
                     command(mpv, &.{ "set", "pause", "no" });
                     reporter.start(video.id, video.ticks);
@@ -870,10 +1041,10 @@ pub fn main(init: std.process.Init) !u8 {
             held = null;
             if (canHold(&browser, hold.hold) and try perform(mpv, window, &browser, hold.hold, &running)) dirty = true;
         };
-        if (overlay and !idle and drag == null and c.SDL_GetTicks() >= hide_at) {
+        if (overlay and !idle and drag == null and !tracks.isAsking() and c.SDL_GetTicks() >= hide_at) {
             overlay = false;
             mouse.active = false;
-            subtitles.close();
+            tracks.close();
             dirty = true;
         }
         const cursor = mouse.enabled and (idle or mouse.active);

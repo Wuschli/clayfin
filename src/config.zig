@@ -1,11 +1,31 @@
-//! Jellyfin login from a flat `key: value` file.
+//! Jellyfin login and preferred languages from a `key: value` file.
 const std = @import("std");
+const language = @import("language.zig");
 
 pub const Config = struct {
     server: []const u8 = "",
     username: []const u8 = "",
     password: []const u8 = "",
+    /// Preferred languages of the audio track, the first available wins.
+    audio: []const []const u8 = &.{},
+    /// The same for subtitles; `none` means without.
+    subtitles: []const []const u8 = &.{},
+    /// Replaces `subtitles` for audio in a language.
+    subtitles_for: []const SubtitlesFor = &.{},
+
+    /// The subtitle languages for an audio track in `audio_language`.
+    pub fn subtitlesFor(self: *const Config, audio_language: []const u8) []const []const u8 {
+        for (self.subtitles_for) |rule| {
+            if (language.same(rule.audio, audio_language)) return rule.subtitles;
+        }
+        return self.subtitles;
+    }
 };
+
+pub const SubtitlesFor = struct { audio: []const u8, subtitles: []const []const u8 };
+
+/// Longer lists make no sense, and the choice joins them with others on the stack.
+pub const max_languages = 32;
 
 fn value(raw: []const u8) []const u8 {
     const v = std.mem.trim(u8, raw, " \t\r");
@@ -19,9 +39,25 @@ fn value(raw: []const u8) []const u8 {
     return std.mem.trim(u8, v[0..end], " \t");
 }
 
+/// `[de, en]`, also without brackets or with spaces only.
+fn list(arena: std.mem.Allocator, v: []const u8, number: usize) ![]const []const u8 {
+    var items: std.ArrayList([]const u8) = .empty;
+    var parts = std.mem.tokenizeAny(u8, std.mem.trim(u8, v, "[] "), ", \t\"'");
+    while (parts.next()) |part| {
+        if (items.items.len == max_languages) {
+            std.log.warn("config line {d}: only the first {d} languages count", .{ number, max_languages });
+            break;
+        }
+        try items.append(arena, part);
+    }
+    return items.items;
+}
+
 /// The returned strings point into `text`.
-fn parse(text: []const u8) !Config {
+fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
     var config: Config = .{};
+    var rules: std.ArrayList(SubtitlesFor) = .empty;
+    var in_rules = false; // below `subtitles_for:`
     var lines = std.mem.splitScalar(u8, text, '\n');
     var number: usize = 0;
     while (lines.next()) |raw| {
@@ -35,14 +71,27 @@ fn parse(text: []const u8) !Config {
         };
         const key = std.mem.trim(u8, line[0..colon], " \t");
         const v = value(line[colon + 1 ..]);
+        const indented = raw[0] == ' ' or raw[0] == '\t';
+        if (in_rules and indented) {
+            try rules.append(arena, .{ .audio = key, .subtitles = try list(arena, v, number) });
+            continue;
+        }
+        in_rules = false;
         if (std.mem.eql(u8, key, "server")) {
             config.server = std.mem.trimEnd(u8, v, "/");
         } else if (std.mem.eql(u8, key, "username")) {
             config.username = v;
         } else if (std.mem.eql(u8, key, "password")) {
             config.password = v;
+        } else if (std.mem.eql(u8, key, "audio")) {
+            config.audio = try list(arena, v, number);
+        } else if (std.mem.eql(u8, key, "subtitles")) {
+            config.subtitles = try list(arena, v, number);
+        } else if (std.mem.eql(u8, key, "subtitles_for")) {
+            in_rules = true;
         } else std.log.warn("config line {d}: unknown key", .{number});
     }
+    config.subtitles_for = rules.items;
     if (!std.mem.startsWith(u8, config.server, "http://") and !std.mem.startsWith(u8, config.server, "https://")) {
         std.log.err("config: 'server' must start with http:// or https://", .{});
         return error.InvalidConfig;
@@ -59,19 +108,34 @@ pub fn load(io: std.Io, arena: std.mem.Allocator, path: []const u8) !Config {
         std.log.err("config {s}: {t}", .{ path, err });
         return err;
     };
-    return parse(text);
+    return parse(arena, text);
 }
 
 test parse {
-    const config = try parse(
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const config = try parse(arena.allocator(),
         \\# comment
         \\server: https://tv.example:8920/jf/  # trailing
         \\username: john-doe
         \\password: "a: #b"c"
+        \\audio: [de, en]   # German, else English
+        \\subtitles: none
+        \\subtitles_for:
+        \\  ja: [en]
+        \\  zh: [de, en, none]
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
     try std.testing.expectEqualStrings("john-doe", config.username);
     try std.testing.expectEqualStrings("a: #b\"c", config.password);
+    try std.testing.expectEqual(2, config.audio.len);
+    try std.testing.expectEqualStrings("en", config.audio[1]);
+    try std.testing.expectEqual(1, config.subtitles.len);
+    try std.testing.expectEqual(2, config.subtitles_for.len);
+    try std.testing.expectEqualStrings("en", config.subtitlesFor("jpn")[0]);
+    try std.testing.expectEqual(3, config.subtitlesFor("chi").len);
+    try std.testing.expectEqualStrings("none", config.subtitlesFor("ger")[0]);
+    try std.testing.expectEqualStrings("none", config.subtitlesFor("")[0]);
     try std.testing.expectEqualStrings("x#y", value(" x#y # z"));
     try std.testing.expectEqualStrings("", value(" # only a comment"));
 }

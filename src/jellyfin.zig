@@ -126,7 +126,7 @@ pub const Home = struct {
 };
 
 /// A subtitle file next to the video, so not part of its stream.
-pub const Subtitle = struct { url: [:0]const u8, title: [:0]const u8 };
+pub const Subtitle = struct { url: [:0]const u8, title: [:0]const u8, lang: [:0]const u8 };
 
 /// A part of a video that can be skipped, as found by a plugin on the server.
 pub const Segment = struct {
@@ -182,6 +182,7 @@ const Details = struct {
             Index: i64 = 0,
             Codec: ?[]const u8 = null,
             DisplayTitle: ?[]const u8 = null,
+            Language: ?[]const u8 = null,
             IsExternal: ?bool = null,
             IsTextSubtitleStream: ?bool = null,
         } = null,
@@ -375,6 +376,7 @@ pub const Client = struct {
                         self.config.server, details.Id, source.Id orelse details.Id, stream.Index, format,
                     }, 0),
                     .title = try a.dupeZ(u8, stream.DisplayTitle orelse "External"),
+                    .lang = try a.dupeZ(u8, stream.Language orelse ""),
                 });
             }
         };

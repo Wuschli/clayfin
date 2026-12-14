@@ -24,7 +24,7 @@ pub const Target = union(enum) {
     bar,
     /// Above the bar: skips an intro or the credits.
     offer: usize,
-    /// In the subtitle menu.
+    /// In the audio or subtitle menu.
     track: usize,
     /// Does nothing, but covers what is below.
     panel,

@@ -6,6 +6,19 @@ Put your login into `config.yml` (plain text, so `chmod 600`):
     username: name
     password: "secret"
 
+Optionally also the languages of audio and subtitles, in order of preference:
+
+    audio: [de, en]          # German if the video has it, else English
+    subtitles: [none]        # without subtitles; [de, none]: German ones if there are any
+    subtitles_for:           # replaces `subtitles` for audio in these languages
+      ja: [en]               # English subtitles for Japanese audio
+
+Codes such as `de`, `ger`, `deu` or `German` are all the same. Of several tracks in a language the default one
+wins, and for subtitles a complete one over one that only translates foreign parts (forced).
+If no language of a list is there, the video waits with a menu of its tracks (audio with more than one track,
+subtitles with "Off"). Its answer also counts for the next episodes of the same show, until Clayfin quits.
+Without `audio`, mpv chooses; without `subtitles`, videos start without them.
+
 Build libmpv once, and again whenever mpv changes:
 
     ./build-mpv.sh
@@ -53,7 +66,7 @@ the progress bar can be dragged and the wheel changes the volume. `--tv` turns t
 
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
-Esc/Backspace stops the video, or closes the subtitle menu if it is open.
+Esc/Backspace stops the video, or closes the audio or subtitle menu if it is open.
 The controls hide after 4 s without a key press.
 Episodes have buttons for the previous and next episode; the media keys of a keyboard work as well.
 During a recap, intro or the credits a button above the progress bar skips them. From the start of the credits,
@@ -67,7 +80,7 @@ in steps of 5 up to 100%. PipeWire remembers it, and apps play at the same volum
 Without PipeWire, Clayfin changes mpv's volume instead and remembers it in `~/.local/state/clayfin/volume`;
 with PipeWire, a volume found there is handed to the system once and the file deleted.
 I (or `--stats`) shows frame rate statistics and logs them every second.
-The CC button opens the subtitle menu. Every video starts without subtitles.
+The note button opens the audio menu, the CC button the subtitle menu.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
 Controller: D-pad, A, B, X (search), Y (menu), Start (quit).
 

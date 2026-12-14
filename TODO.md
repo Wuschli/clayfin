@@ -16,7 +16,7 @@
 - [x] Mouse per app: an option in `apps.yml` that overrides Clayfin's mouse setting (`--tv` turns the
       mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
       or off in an app although Clayfin uses the mouse.
-- [ ] Default audio and subtitle tracks by language, in order of preference (see below).
+- [x] Default audio and subtitle tracks by language, in order of preference (see below).
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
@@ -40,10 +40,11 @@ A list of languages in `config.yml`, the first one available wins:
   `subtitles` for it, e.g. English subtitles for Japanese audio but none for German or English audio.
 - Language names: Jellyfin and the files use ISO 639-2 (`ger`/`deu`, `eng`, `jpn`); the config takes
   the short codes (`de`, `en`, `ja`) and maps both forms. Tracks without a language count as unknown.
-- Forced subtitles (signs, foreign parts) may need their own rule, e.g. always shown when they match the
-  audio language.
-- A track changed by hand during playback stays as it is; to find out whether Clayfin should remember it
-  for the rest of the series.
+- Of several tracks in a language: the default one; for subtitles a complete one before a forced one.
+- An answer in the menu is tried after the config's list for the next episodes of the same show, as long
+  as Clayfin runs. A track changed by hand during playback is not remembered.
+- Open: forced subtitles (signs, foreign parts) may need their own rule, e.g. always shown when they match
+  the audio language.
 
 ## Starting other apps
 
