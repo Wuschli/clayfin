@@ -131,12 +131,32 @@ handle_keys() {
     done
 }
 
-# Asks first, a browser may take a moment.
+# Asks first, a browser may take a moment. The programs the app's first
+# process started (cage's app) go before that process (cage): a browser that
+# loses its display first ends as if it had crashed, without saving cookies
+# and logins.
 end_app() {
+    local children
+    children=$(pgrep -P "$1")
+    if [[ -n $children ]]; then
+        # shellcheck disable=SC2086
+        kill -TERM $children 2>/dev/null
+        for ((i = 0; i < 50; i++)); do
+            alive $children || break
+            sleep 0.1
+        done
+    fi
     kill -TERM -- "-$1" 2>/dev/null || return 0
     sleep 5
     kill -KILL -- "-$1" 2>/dev/null
     return 0
+}
+
+# Whether one of the processes still runs.
+alive() {
+    local pid
+    for pid in "$@"; do kill -0 "$pid" 2>/dev/null && return 0; done
+    return 1
 }
 
 # Returns 1 if `quit` ended it.
