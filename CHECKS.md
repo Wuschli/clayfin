@@ -55,6 +55,12 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] Default audio and subtitle tracks by language (2d20fda): `git pull`, build, install, then a video
       with several audio tracks starts in the first language of `audio:` in `config.yml`.
 
+- [ ] Start with another audio track: on a film with several audio tracks, the context menu (hold OK) has
+      "Audio track …"; it lists the tracks with a dot at the one `audio:` would choose, Back returns to the
+      menu, and OK on another track starts the film with it (the player's audio menu shows it). A film with
+      a single audio track has no such entry. The same on a show card that plays at once (e.g. "Recently
+      Added in Shows"): the submenu's title names the episode, and that episode starts with the track.
+
 ## Known problem
 
 - [ ] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service

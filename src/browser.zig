@@ -16,6 +16,7 @@ const apps = @import("apps.zig");
 const Scroll = @import("scroll.zig").Scroll;
 const notch = @import("scroll.zig").notch;
 const Action = @import("keymap.zig").Action;
+const language = @import("language.zig");
 
 const RowKind = @FieldType(jellyfin.Row, "kind");
 const Level = struct { title: []const u8, listing: jellyfin.Listing, selected: usize = 0, scroll: Scroll = .{} };
@@ -28,10 +29,13 @@ const Target = union(enum) {
     /// The first new episode of a series or season.
     first: jellyfin.Item,
     info: jellyfin.Item,
+    /// A video with another audio track than the languages would choose.
+    audio: struct { item: jellyfin.Item, aid: i64 },
 };
 
 const Entry = enum {
     restart,
+    audio,
     reset,
     played,
     unplayed,
@@ -42,6 +46,7 @@ const Entry = enum {
     fn label(entry: Entry) []const u8 {
         return switch (entry) {
             .restart => "Play from the beginning",
+            .audio => "Audio track …",
             .reset => "Reset progress",
             .played => "Mark as played",
             .unplayed => "Mark as unplayed",
@@ -60,6 +65,16 @@ const Menu = struct {
     selected: usize = 0,
     /// Where the mouse opened it, otherwise it is in the middle.
     at: ?struct { x: f32, y: f32 } = null,
+    /// The audio tracks are shown instead of the entries.
+    sub: bool = false,
+    sub_selected: usize = 0,
+    /// The track the preferred languages would choose.
+    sub_marked: usize = 0,
+    /// The first visible track.
+    sub_top: usize = 0,
+    /// The mouse wheel moved the list away from the selection.
+    sub_pinned: bool = false,
+    sub_wheel: f32 = 0,
 
     /// `direct`: select plays shows on this page instead of opening them.
     fn init(item: jellyfin.Item, direct: bool, next_up: bool) Menu {
@@ -84,6 +99,16 @@ const Menu = struct {
     fn add(self: *Menu, entry: Entry) void {
         self.entries[self.count] = entry;
         self.count += 1;
+    }
+
+    /// Once the tracks are known, after the other entries are already shown:
+    /// the highlighted one stays.
+    fn insertAudio(self: *Menu) void {
+        const at: usize = if (self.count > 0 and self.entries[0] == .restart) 1 else 0;
+        std.mem.copyBackwards(Entry, self.entries[at + 1 .. self.count + 1], self.entries[at..self.count]);
+        self.entries[at] = .audio;
+        self.count += 1;
+        if (self.selected >= at) self.selected += 1;
     }
 };
 
@@ -125,6 +150,16 @@ fn addApps(home: *jellyfin.Home) !void {
     rows[at] = .{ .title = "Apps", .kind = .wide, .items = items };
     @memcpy(rows[at + 1 ..], home.rows[at..]);
     home.rows = rows;
+}
+
+/// What the preferred languages would choose, else what mpv would.
+fn preferredTrack(tracks: []const jellyfin.AudioTrack, wanted: []const []const u8) usize {
+    var candidates: [64]language.Candidate = undefined;
+    const n = @min(tracks.len, candidates.len);
+    for (tracks[0..n], candidates[0..n]) |track, *candidate| {
+        candidate.* = .{ .lang = track.lang, .default = track.default, .forced = track.forced };
+    }
+    return language.preferredAudio(candidates[0..n], wanted);
 }
 
 fn show(item: jellyfin.Item) bool {
@@ -178,6 +213,11 @@ pub const Browser = struct {
     mark: Mark = .{},
     /// Shown on top of the page.
     info: ?Info = null,
+    /// The audio tracks of the menu's video, loaded when it opens.
+    audio_load: ?std.Io.Future(anyerror!jellyfin.AudioTracks) = null,
+    audio_loaded: std.atomic.Value(bool) = .init(false),
+    /// Only with more than one track.
+    audio: ?jellyfin.AudioTracks = null,
     message_buf: [256]u8 = undefined,
     message: []const u8 = "",
     /// Formatted strings of the current frame.
@@ -190,6 +230,7 @@ pub const Browser = struct {
 
     pub fn deinit(self: *Browser) void {
         self.cancel();
+        self.closeMenu();
         if (self.quick) |*quick| quick.deinit();
         if (self.mark.task) |*task| {
             const patience: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } };
@@ -212,6 +253,7 @@ pub const Browser = struct {
         self.loading_title = switch (target) {
             .home => "Jellyfin",
             .folder, .video, .restart, .first, .info => |item| item.Name orelse "",
+            .audio => |chosen| chosen.item.Name orelse "",
         };
         if (target == .home) {
             self.stale = false;
@@ -237,6 +279,12 @@ pub const Browser = struct {
             },
             .first => |item| .{ .video = try self.client.playFirst(item) },
             .info => |item| .{ .info = try self.client.mediaInfo(item) },
+            .audio => |chosen| blk: {
+                // A show starts the same episode as its tracks came from.
+                var play = try if (show(chosen.item)) self.client.playFirst(chosen.item) else self.client.play(chosen.item);
+                play.audio = chosen.aid;
+                break :blk .{ .video = play };
+            },
         };
     }
 
@@ -257,14 +305,15 @@ pub const Browser = struct {
         const marked = self.pollMark();
         const loaded = self.pollLoad();
         const quick = self.pollQuick();
-        return self.pollSearch() or loaded or marked or quick;
+        const audio = self.pollAudio();
+        return self.pollSearch() or loaded or marked or quick or audio;
     }
 
     /// Instead of everything else, as nothing works without a login.
     fn startQuickConnect(self: *Browser) void {
         if (self.quick != null) return;
         self.cancel();
-        self.menu = null;
+        self.closeMenu();
         if (self.info) |*info| info.deinit();
         self.info = null;
         if (self.search) |*search| search.deinit();
@@ -529,19 +578,24 @@ pub const Browser = struct {
     }
 
     fn handleMenu(self: *Browser, menu: *Menu, action: Action) void {
+        if (menu.sub) return self.handleAudioMenu(menu, action);
         const last = menu.count - 1;
         switch (action) {
             .up => menu.selected = if (menu.selected == 0) last else menu.selected - 1,
             .down => menu.selected = if (menu.selected == last) 0 else menu.selected + 1,
-            .back, .menu => {
-                self.menu = null;
-                self.pageFree();
-            },
+            .back, .menu => self.dismiss(),
             .select => {
                 const item = menu.item;
                 const entry = menu.entries[menu.selected];
-                self.menu = null;
+                if (entry == .audio) {
+                    menu.sub = true;
+                    menu.sub_selected = menu.sub_marked;
+                    menu.sub_pinned = false;
+                    return;
+                }
+                self.closeMenu();
                 switch (entry) {
+                    .audio => unreachable,
                     .restart => self.load(.{ .restart = item }),
                     .info => self.load(.{ .info = item }),
                     .reset, .played, .unplayed => {
@@ -569,6 +623,87 @@ pub const Browser = struct {
             },
             else => {},
         }
+    }
+
+    /// The tracks of the video, to start it with one of them.
+    fn handleAudioMenu(self: *Browser, menu: *Menu, action: Action) void {
+        const last = self.audio.?.tracks.len - 1;
+        menu.sub_pinned = false;
+        switch (action) {
+            .up => menu.sub_selected = if (menu.sub_selected == 0) last else menu.sub_selected - 1,
+            .down => menu.sub_selected = if (menu.sub_selected == last) 0 else menu.sub_selected + 1,
+            .back => menu.sub = false,
+            .menu => self.dismiss(),
+            .select => {
+                const item = menu.item;
+                // mpv counts the audio tracks of the file from 1, in the same order.
+                const aid: i64 = @intCast(menu.sub_selected + 1);
+                self.closeMenu();
+                self.load(.{ .audio = .{ .item = item, .aid = aid } });
+            },
+            else => {},
+        }
+    }
+
+    /// Closes the menu, also from within the tracks.
+    fn dismiss(self: *Browser) void {
+        self.closeMenu();
+        self.pageFree();
+    }
+
+    fn closeMenu(self: *Browser) void {
+        self.menu = null;
+        if (self.audio_load) |*future| {
+            if (future.cancel(self.io)) |result| {
+                var unused = result;
+                unused.deinit();
+            } else |_| {}
+            self.audio_load = null;
+        }
+        if (self.audio) |*audio| audio.deinit();
+        self.audio = null;
+    }
+
+    /// Asks for the audio tracks of the video whose menu just opened, or of
+    /// the episode a show would start where select plays it (`direct`).
+    fn loadAudio(self: *Browser, item: jellyfin.Item, direct: bool) void {
+        if (appIndex(item) != null) return;
+        if (item.folder() and !(direct and show(item))) return;
+        self.audio_loaded.store(false, .release);
+        self.audio_load = self.io.concurrent(workAudio, .{ self, item }) catch |err| {
+            std.log.warn("jellyfin: audio tracks: {t}", .{err});
+            return;
+        };
+    }
+
+    fn workAudio(self: *Browser, item: jellyfin.Item) anyerror!jellyfin.AudioTracks {
+        defer {
+            self.audio_loaded.store(true, .release);
+            self.wake();
+        }
+        return self.client.audioTracks(item);
+    }
+
+    /// Adds the entry to the open menu if there is a choice.
+    fn pollAudio(self: *Browser) bool {
+        if (self.audio_load == null or !self.audio_loaded.load(.acquire)) return false;
+        const result = self.audio_load.?.await(self.io);
+        self.audio_load = null;
+        var audio = result catch |err| {
+            // The menu works without; a lost login shows up elsewhere.
+            std.log.warn("jellyfin: audio tracks: {t}", .{err});
+            return false;
+        };
+        if (audio.tracks.len < 2) {
+            audio.deinit();
+            return false;
+        }
+        // Loads end with the menu, so it is still the one they belong to.
+        const menu = &self.menu.?;
+        menu.insertAudio();
+        menu.sub_marked = preferredTrack(audio.tracks, self.client.config.audio);
+        self.audio = audio;
+        return true;
     }
 
     /// Catches up on what had to wait for the menu.
@@ -600,10 +735,11 @@ pub const Browser = struct {
         if (self.menu != null or self.info != null) switch (target) {
             .panel => return,
             .entry => |i| {
-                self.menu.?.selected = i;
+                const menu = &self.menu.?;
+                if (menu.sub) menu.sub_selected = i else menu.selected = i;
                 return self.act(.select);
             },
-            else => return self.act(.back),
+            else => return if (self.menu != null) self.dismiss() else self.act(.back),
         };
         // The second half of a double click may hit the page that just opened.
         if (clicks > 1 and (target == .card or target == .item)) return;
@@ -630,8 +766,8 @@ pub const Browser = struct {
     /// The right mouse button opens the context menu.
     pub fn rightClick(self: *Browser, target: ?mouse.Target) void {
         if (self.menu != null or self.info != null) {
-            if (target == null or target.? != .panel) self.act(.back);
-            return;
+            if (target != null and target.? == .panel) return;
+            return if (self.menu != null) self.dismiss() else self.act(.back);
         }
         if (!self.select(target orelse return)) return;
         self.act(.menu);
@@ -640,7 +776,18 @@ pub const Browser = struct {
 
     /// Positive steps lead right and down. Touchpads send fractions.
     pub fn wheel(self: *Browser, target: ?mouse.Target, right: f32, down: f32) void {
-        if (self.menu != null) return;
+        if (self.menu) |*menu| {
+            if (!menu.sub) return;
+            // Whole tracks, but touchpads send fractions.
+            menu.sub_wheel += down;
+            while (@abs(menu.sub_wheel) >= 1) {
+                const forward = menu.sub_wheel > 0;
+                menu.sub_wheel -= if (forward) 1 else -1;
+                menu.sub_top = if (forward) menu.sub_top + 1 else menu.sub_top -| 1;
+                menu.sub_pinned = true;
+            }
+            return;
+        }
         if (self.info) |*info| return info.scroll.by(down * notch);
         if (self.busy()) return;
         switch (self.currentPage()) {
@@ -692,6 +839,7 @@ pub const Browser = struct {
         if (action == .menu) {
             self.message = "";
             self.menu = self.currentMenu();
+            if (self.menu) |menu| self.loadAudio(menu.item, self.currentPage() != .list);
             return;
         }
         if (self.busy()) {
@@ -942,14 +1090,29 @@ pub const Browser = struct {
         ui.close();
     }
 
-    fn layoutMenu(self: *Browser, menu: *const Menu, w: f32, h: f32, s: f32) void {
+    fn layoutMenu(self: *Browser, menu: *Menu, w: f32, h: f32, s: f32) void {
         const row_h = 44 * s;
         const pad = 12 * s;
         const p: u16 = @intFromFloat(pad);
         const inner = 400 * s;
         const title_h = 40 * s;
         const panel_w = inner + 2 * pad;
-        const panel_h = title_h + @as(f32, @floatFromInt(menu.count)) * row_h + 2 * pad;
+        const a = self.frame.allocator();
+        const tracks = if (menu.sub) self.audio.?.tracks else &.{};
+        const total = if (menu.sub) tracks.len else menu.count;
+        // Only the tracks can be too many for the screen.
+        const fits: usize = @intFromFloat(@max((h - 2 * pad - title_h - 48 * s) / row_h, 1));
+        const visible = @min(total, fits);
+        var first: usize = 0;
+        if (menu.sub) {
+            if (!menu.sub_pinned) {
+                if (menu.sub_selected < menu.sub_top) menu.sub_top = menu.sub_selected;
+                if (menu.sub_selected >= menu.sub_top + visible) menu.sub_top = menu.sub_selected + 1 - visible;
+            }
+            menu.sub_top = @min(menu.sub_top, total - visible);
+            first = menu.sub_top;
+        }
+        const panel_h = title_h + @as(f32, @floatFromInt(visible)) * row_h + 2 * pad;
 
         var shade = ui.box(w, h, ui.none, 0);
         shade.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
@@ -975,15 +1138,27 @@ pub const Browser = struct {
         var title = line(inner, title_h);
         title.layout.padding.left = @intFromFloat(16 * s);
         ui.open(title);
-        ui.text(fit(self.frame.allocator(), menu.item.Name orelse "?", 18 * s, inner - 32 * s), 18 * s, ui.grey);
+        const name = menu.item.Name orelse "?";
+        const heading = if (!menu.sub) name else if (self.audio.?.episode) |episode|
+            // Which episode the show would start.
+            std.fmt.allocPrint(a, "Audio track  ·  S{d}:E{d} {s}", .{ episode.ParentIndexNumber orelse 0, episode.IndexNumber orelse 0, episode.Name orelse "?" }) catch name
+        else
+            std.fmt.allocPrint(a, "Audio track  ·  {s}", .{name}) catch name;
+        ui.text(fit(a, heading, 18 * s, inner - 32 * s), 18 * s, ui.grey);
         ui.close();
-        for (menu.entries[0..menu.count], 0..) |entry, i| {
-            var row = ui.box(inner, row_h, if (i == menu.selected) ui.accent else if (mouse.over(.{ .entry = i })) ui.dim else ui.none, 8 * s);
+        const selected = if (menu.sub) menu.sub_selected else menu.selected;
+        for (first..first + visible) |i| {
+            var row = ui.box(inner, row_h, if (i == selected) ui.accent else if (mouse.over(.{ .entry = i })) ui.dim else ui.none, 8 * s);
             mouse.spot(&row, .{ .entry = i });
             row.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
             row.layout.padding.left = @intFromFloat(16 * s);
+            row.layout.childGap = @intFromFloat(14 * s);
             ui.open(row);
-            ui.text(entry.label(), 20 * s, ui.white);
+            if (menu.sub) {
+                // A dot marks what the preferred languages would choose.
+                ui.leaf(ui.box(10 * s, 10 * s, if (i == menu.sub_marked) ui.white else ui.none, 5 * s));
+                ui.text(fit(a, tracks[i].label, 20 * s, inner - 56 * s), 20 * s, ui.white);
+            } else ui.text(menu.entries[i].label(), 20 * s, ui.white);
             ui.close();
         }
     }

@@ -405,6 +405,13 @@ fn chooseAudio(mpv: *c.mpv_handle) void {
     refreshTracks(mpv);
     audio_id = null;
     choosing = .audio;
+    // Chosen in the menu before the start.
+    if (playing.?.audio) |id| if (tracks.has(.audio, id)) {
+        audio_id = id;
+        setTrack(mpv, .audio, id);
+        choosing = .wait_subtitles;
+        return chooseSubtitles(mpv);
+    } else std.log.warn("mpv: no audio track {d}, choosing by language", .{id});
     var buf: [config.max_languages + 1][]const u8 = undefined;
     const wanted = wantedWith(&buf, settings.audio, &answer_audio);
     switch (tracks.pick(.audio, wanted)) {
@@ -1004,9 +1011,11 @@ pub fn main(init: std.process.Init) !u8 {
                     _ = c.mpv_set_property_string(mpv, "http-header-fields", try client.streamHeader(&header));
                     _ = c.mpv_set_property_string(mpv, "start", try std.fmt.bufPrintZ(&begin, "{d:.3}", .{position}));
                     // Every video starts without subtitles, and with mpv's
-                    // audio track until the languages choose one.
+                    // audio track (or the one chosen in the menu) until the
+                    // languages choose one.
                     _ = c.mpv_set_property_string(mpv, "sid", "no");
-                    _ = c.mpv_set_property_string(mpv, "aid", "auto");
+                    var aid: [24]u8 = undefined;
+                    _ = c.mpv_set_property_string(mpv, "aid", if (video.audio) |id| try std.fmt.bufPrintZ(&aid, "{d}", .{id}) else "auto");
                     command(mpv, &.{ "loadfile", try client.streamUrl(&url, video.id) });
                     command(mpv, &.{ "set", "pause", "no" });
                     reporter.start(video.id, video.ticks);

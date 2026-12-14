@@ -20,7 +20,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
       or off in an app although Clayfin uses the mouse.
 - [x] Default audio and subtitle tracks by language, in order of preference (see below).
 - [x] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
-- [ ] Start a video with another audio track than the default, from the context menu (see below).
+- [x] Start a video with another audio track than the default, from the context menu (see below).
 - [ ] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
 - [ ] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
 - [ ] HDMI-CEC: switch the TV on and off with Clayfin, and its input to the box (see below).
@@ -89,7 +89,11 @@ In the context menu of a video (where "Play from the beginning", "Reset progress
 - The tracks come from Jellyfin's `MediaStreams` of the first source, before mpv has loaded anything. mpv
   numbers the audio tracks of the file in the same order (`aid` 1, 2, …), so the position among the
   audio streams is the track.
-- Shows (which start their next episode) and videos with a single audio track do not get the entry.
+- Videos with a single audio track do not get the entry.
+- Shows that start right away (start page, search) get the entry as well: it lists the tracks of the
+  episode they would start, named in the submenu's title. In the library, where select opens a show, not.
+- Done this way: the menu opens at once and asks for the tracks in the background; the entry appears
+  when they are there (after "Play from the beginning"), and the highlighted entry stays the same.
 - Maybe the same for subtitles later, as a second entry.
 
 ## Preview pictures and chapters

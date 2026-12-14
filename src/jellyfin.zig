@@ -3,6 +3,7 @@
 const std = @import("std");
 const Config = @import("config.zig").Config;
 const media_info = @import("media_info.zig");
+const language = @import("language.zig");
 const Scroll = @import("scroll.zig").Scroll;
 const state = @import("state.zig");
 
@@ -164,8 +165,25 @@ pub const Play = struct {
     /// Neighbours of an episode.
     previous: ?Item = null,
     next: ?Item = null,
+    /// mpv's `aid` to start with instead of choosing by language.
+    audio: ?i64 = null,
 
     pub fn deinit(self: *Play) void {
+        self.arena.deinit();
+    }
+};
+
+/// An audio track of the file, as the server knows it before playback.
+pub const AudioTrack = struct { label: []const u8, lang: []const u8, default: bool, forced: bool };
+
+/// In the order of the file, which is mpv's: the first one is `aid` 1.
+pub const AudioTracks = struct {
+    arena: std.heap.ArenaAllocator,
+    tracks: []const AudioTrack,
+    /// Of a series or season: the episode that would start.
+    episode: ?Item = null,
+
+    pub fn deinit(self: *AudioTracks) void {
         self.arena.deinit();
     }
 };
@@ -182,8 +200,12 @@ const Details = struct {
             Type: []const u8 = "",
             Index: i64 = 0,
             Codec: ?[]const u8 = null,
+            Title: ?[]const u8 = null,
             DisplayTitle: ?[]const u8 = null,
             Language: ?[]const u8 = null,
+            Channels: ?i64 = null,
+            IsDefault: ?bool = null,
+            IsForced: ?bool = null,
             IsExternal: ?bool = null,
             IsTextSubtitleStream: ?bool = null,
         } = null,
@@ -258,6 +280,44 @@ pub const Client = struct {
 
     pub fn mediaInfo(self: *Client, item: Item) !media_info.Info {
         return self.withSession(media_info.Info, fetchMediaInfo, item);
+    }
+
+    /// The audio tracks in the file of the first source, the one that is streamed.
+    /// Of a series or season those of the episode `playFirst` would start.
+    pub fn audioTracks(self: *Client, item: Item) !AudioTracks {
+        return self.withSession(AudioTracks, fetchAudioTracks, item);
+    }
+
+    fn fetchAudioTracks(self: *Client, session: Session, item: Item) !AudioTracks {
+        var arena = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        const show = item.is("Series") or item.is("Season");
+        const episode = if (show) try self.firstOf(a, session, item) else item;
+        const path = try std.fmt.allocPrint(a, "/Items/{s}?userId={s}", .{ episode.Id, session.user_id });
+        const details = try self.request(a, Details, session, path, null);
+        var found: std.ArrayList(AudioTrack) = .empty;
+        const sources = details.MediaSources orelse &.{};
+        if (sources.len > 0) for (sources[0].MediaStreams orelse &.{}) |stream| {
+            // mpv only gets the file, not the audio files next to it.
+            if (!std.mem.eql(u8, stream.Type, "Audio") or stream.IsExternal == true) continue;
+            var label: std.Io.Writer.Allocating = .init(a);
+            const forced = stream.IsForced orelse false;
+            try language.writeLabel(&label.writer, .{
+                .title = stream.Title,
+                .lang = stream.Language,
+                .forced = forced,
+                .codec = stream.Codec,
+                .channels = stream.Channels,
+            }, @intCast(found.items.len + 1));
+            try found.append(a, .{
+                .label = label.written(),
+                .lang = stream.Language orelse "",
+                .default = stream.IsDefault orelse false,
+                .forced = forced,
+            });
+        };
+        return .{ .arena = arena, .tracks = found.items, .episode = if (show) episode else null };
     }
 
     /// `reset` only forgets the position, the others do that as well.
@@ -478,14 +538,18 @@ pub const Client = struct {
     fn fetchFirst(self: *Client, session: Session, item: Item) !Play {
         var scratch = std.heap.ArenaAllocator.init(self.gpa);
         defer scratch.deinit();
-        const a = scratch.allocator();
+        return self.fetchPlay(session, try self.firstOf(scratch.allocator(), session, item));
+    }
+
+    /// The episode a series or season starts with. Lives in `a`.
+    fn firstOf(self: *Client, a: std.mem.Allocator, session: Session, item: Item) !Item {
         const season = item.is("Season");
         const series = if (season) item.SeriesId orelse return error.NoEpisodes else item.Id;
         const path = try std.fmt.allocPrint(a, "/Shows/{s}/Episodes?userId={s}&isMissing=false&enableImages=false{s}{s}", .{
             series, session.user_id, if (season) "&seasonId=" else "", if (season) item.Id else "",
         });
         const episodes = usableItems((try self.request(a, Items, session, path, null)).Items);
-        return self.fetchPlay(session, firstEpisode(episodes) orelse return error.NoEpisodes);
+        return firstEpisode(episodes) orelse error.NoEpisodes;
     }
 
     fn firstEpisode(episodes: []const Item) ?Item {

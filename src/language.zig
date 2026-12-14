@@ -90,6 +90,44 @@ pub fn isNone(entry: []const u8) bool {
     return std.ascii.eqlIgnoreCase(entry, "none");
 }
 
+/// What a track menu shows of a track. Codec and channels only for audio.
+pub const Label = struct {
+    title: ?[]const u8 = null,
+    lang: ?[]const u8 = null,
+    forced: bool = false,
+    codec: ?[]const u8 = null,
+    channels: ?i64 = null,
+};
+
+/// E.g. "Director's commentary (English) · AC3 stereo". `number` names a
+/// track that has neither title nor language.
+pub fn writeLabel(w: *std.Io.Writer, label: Label, number: i64) !void {
+    const lang = if (nonEmpty(label.lang)) |l| name(l) else null;
+    if (nonEmpty(label.title)) |title| {
+        try w.writeAll(title);
+        // Titles such as "Deutsch" already say it.
+        if (lang) |l| if (std.ascii.indexOfIgnoreCase(title, l) == null) try w.print(" ({s})", .{l});
+    } else if (lang) |l| {
+        try w.writeAll(l);
+    } else try w.print("Track {d}", .{number});
+    if (label.forced) try w.writeAll(" [forced]");
+    if (nonEmpty(label.codec)) |codec| {
+        try w.writeAll(" · ");
+        for (codec) |ch| try w.writeByte(std.ascii.toUpper(ch));
+    }
+    if (label.channels) |n| switch (n) {
+        1 => try w.writeAll(" mono"),
+        2 => try w.writeAll(" stereo"),
+        3...12 => try w.print(" {d}.1", .{n - 1}),
+        else => {},
+    };
+}
+
+fn nonEmpty(s: ?[]const u8) ?[]const u8 {
+    const v = s orelse return null;
+    return if (v.len > 0) v else null;
+}
+
 pub const Candidate = struct { lang: []const u8 = "", default: bool = false, forced: bool = false };
 
 pub const Pick = union(enum) {
@@ -126,6 +164,17 @@ pub fn pick(tracks: []const Candidate, wanted: []const []const u8, subtitles: bo
     return .nothing;
 }
 
+/// The audio track the `wanted` languages choose, else the default one or the
+/// first, as mpv would.
+pub fn preferredAudio(tracks: []const Candidate, wanted: []const []const u8) usize {
+    switch (pick(tracks, wanted, false)) {
+        .index => |i| return i,
+        .off, .nothing => {},
+    }
+    for (tracks, 0..) |track, i| if (track.default) return i;
+    return 0;
+}
+
 test same {
     try std.testing.expect(same("de", "ger"));
     try std.testing.expect(same("deu", "GER"));
@@ -139,6 +188,23 @@ test same {
     try std.testing.expect(!same("und", "und"));
     try std.testing.expectEqualStrings("Japanese", name("jpn"));
     try std.testing.expectEqualStrings("gsw", name("gsw"));
+}
+
+test writeLabel {
+    var buf: [128]u8 = undefined;
+    const cases = [_]struct { Label, []const u8 }{
+        .{ .{ .title = "Commentary", .lang = "eng", .codec = "ac3", .channels = 2 }, "Commentary (English) · AC3 stereo" },
+        .{ .{ .title = "Deutsch", .lang = "ger", .codec = "eac3", .channels = 6 }, "Deutsch (German) · EAC3 5.1" },
+        .{ .{ .title = "English", .lang = "eng" }, "English" },
+        .{ .{ .lang = "jpn", .forced = true }, "Japanese [forced]" },
+        .{ .{ .title = "", .lang = "" }, "Track 3" },
+        .{ .{ .codec = "aac", .channels = 1 }, "Track 3 · AAC mono" },
+    };
+    for (cases) |case| {
+        var w = std.Io.Writer.fixed(&buf);
+        try writeLabel(&w, case[0], 3);
+        try std.testing.expectEqualStrings(case[1], w.buffered());
+    }
 }
 
 test pick {
@@ -157,4 +223,12 @@ test pick {
     try std.testing.expectEqual(Pick.nothing, pick(&tracks, &.{}, true));
     const only_forced = [_]Candidate{.{ .lang = "eng", .forced = true }};
     try std.testing.expectEqual(Pick{ .index = 0 }, pick(&only_forced, &.{"en"}, true));
+}
+
+test preferredAudio {
+    const tracks = [_]Candidate{ .{ .lang = "eng" }, .{ .lang = "jpn", .default = true }, .{ .lang = "ger" } };
+    try std.testing.expectEqual(2, preferredAudio(&tracks, &.{ "de", "en" }));
+    try std.testing.expectEqual(1, preferredAudio(&tracks, &.{"fr"}));
+    try std.testing.expectEqual(1, preferredAudio(&tracks, &.{}));
+    try std.testing.expectEqual(0, preferredAudio(tracks[0..1], &.{}));
 }

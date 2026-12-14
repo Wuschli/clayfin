@@ -178,6 +178,13 @@ pub fn pick(kind: Kind, wanted: []const []const u8) language.Pick {
     return language.pick(candidates[0..list.count], wanted, kind == .sub);
 }
 
+pub fn has(kind: Kind, id: i64) bool {
+    for (lists.getPtr(kind).slice()) |track| {
+        if (track.id == id) return true;
+    }
+    return false;
+}
+
 pub fn idAt(kind: Kind, index: usize) i64 {
     return lists.get(kind).items[index].id;
 }
@@ -240,26 +247,14 @@ pub fn update(node: *const c.mpv_node) void {
 }
 
 fn writeLabel(w: *std.Io.Writer, map: *const c.mpv_node_list, kind: Kind, id: i64) !void {
-    const lang = if (string(map, "lang")) |l| language.name(l) else null;
-    if (string(map, "title")) |title| {
-        try w.writeAll(title);
-        // Titles such as "Deutsch" already say it.
-        if (lang) |l| if (std.ascii.indexOfIgnoreCase(title, l) == null) try w.print(" ({s})", .{l});
-    } else if (lang) |l| {
-        try w.writeAll(l);
-    } else try w.print("Track {d}", .{id});
-    if (flag(map, "forced")) try w.writeAll(" [forced]");
-    if (kind != .audio) return;
-    if (string(map, "codec")) |codec| {
-        try w.writeAll(" · ");
-        for (codec) |ch| try w.writeByte(std.ascii.toUpper(ch));
-    }
-    if (int(map, "demux-channel-count")) |n| switch (n) {
-        1 => try w.writeAll(" mono"),
-        2 => try w.writeAll(" stereo"),
-        3...12 => try w.print(" {d}.1", .{n - 1}),
-        else => {},
-    };
+    const audio = kind == .audio;
+    try language.writeLabel(w, .{
+        .title = string(map, "title"),
+        .lang = string(map, "lang"),
+        .forced = flag(map, "forced"),
+        .codec = if (audio) string(map, "codec") else null,
+        .channels = if (audio) int(map, "demux-channel-count") else null,
+    }, id);
 }
 
 /// Drops a character that was cut in half at the end.
