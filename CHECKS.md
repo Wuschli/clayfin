@@ -10,6 +10,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       `./build-sdl.sh`, then build and `sudo deploy/install.sh` as usual.
 - [ ] `/etc/clayfin/apps.yml`: YouTube needs the indented line `keys: KEY_SELECT=KEY_ENTER` (as in the
       repo's `apps.yml`), otherwise the remote's OK does nothing in YouTube. `install.sh` keeps the file.
+      Still missing on 2026-12-14, 15:30.
 - [ ] Orphaned `cage` processes from the old `tv-kiosk.service` (Dec 12) still run; end them or reboot.
 
 ## Volume (52bbcae, abf0608)
@@ -25,6 +26,9 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Keys in apps (ac686e1)
 
+- [x] `install.sh` set up `/dev/uinput` for the proxy: `root:input`, mode 0660, module `uinput` loaded,
+      `70-clayfin-uinput.rules` and `modules-load.d/clayfin.conf` in place (seen 2026-12-14, 15:30).
+      No app was started since the install, so the items below are untested there.
 - [ ] OK selects in YouTube (`KEY_SELECT` → `KEY_ENTER` through `tv --key-proxy`).
 - [ ] Back goes back inside YouTube (→ Escape), not in Chrome's history.
 - [ ] A long press of Back (`KEY_HOMEPAGE`) ends the app and Clayfin comes back.
