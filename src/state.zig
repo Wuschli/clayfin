@@ -27,8 +27,17 @@ pub fn read(io: std.Io, name: []const u8, buf: []u8) ?[]const u8 {
 /// Replaces the file in one step, so it is never half written. Returns false
 /// if that failed.
 pub fn write(io: std.Io, name: []const u8, data: []const u8) bool {
+    return writeAs(io, name, data, .default_file);
+}
+
+/// Like `write`, for a file that only the user may read.
+pub fn writeSecret(io: std.Io, name: []const u8, data: []const u8) bool {
+    return writeAs(io, name, data, .fromMode(0o600));
+}
+
+fn writeAs(io: std.Io, name: []const u8, data: []const u8, permissions: std.Io.File.Permissions) bool {
     const dir = directory orelse return false;
-    tryWrite(io, dir, name, data) catch |err| {
+    tryWrite(io, dir, name, data, permissions) catch |err| {
         std.log.warn("{s}/{s}: {t}", .{ dir, name, err });
         return false;
     };
@@ -44,13 +53,15 @@ pub fn remove(io: std.Io, name: []const u8) void {
     };
 }
 
-fn tryWrite(io: std.Io, dir: []const u8, name: []const u8, data: []const u8) !void {
+fn tryWrite(io: std.Io, dir: []const u8, name: []const u8, data: []const u8, permissions: std.Io.File.Permissions) !void {
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, dir);
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;
     var new_buf: [std.fs.max_path_bytes]u8 = undefined;
     const path = try std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ dir, name });
     const new = try std.fmt.bufPrint(&new_buf, "{s}.new", .{path});
-    try cwd.writeFile(io, .{ .sub_path = new, .data = data });
+    // A leftover would keep its permissions.
+    cwd.deleteFile(io, new) catch |err| if (err != error.FileNotFound) return err;
+    try cwd.writeFile(io, .{ .sub_path = new, .data = data, .flags = .{ .permissions = permissions } });
     try cwd.rename(new, cwd, path, io);
 }

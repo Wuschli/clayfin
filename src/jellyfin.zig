@@ -4,6 +4,7 @@ const std = @import("std");
 const Config = @import("config.zig").Config;
 const media_info = @import("media_info.zig");
 const Scroll = @import("scroll.zig").Scroll;
+const state = @import("state.zig");
 
 pub const ticks_per_second = 10_000_000;
 
@@ -191,6 +192,12 @@ const Details = struct {
 
 const Session = struct { token: []const u8, user_id: []const u8 };
 
+/// The session from Quick Connect: "server\ntoken\nuser id\n".
+const token_file = "token";
+
+/// The Quick Connect code to show, and the secret to ask whether it was entered.
+pub const QuickConnectCode = struct { Code: []const u8, Secret: []const u8 };
+
 pub const Client = struct {
     /// Lives as long as the process; holds the session. Threadsafe.
     arena: std.mem.Allocator,
@@ -309,35 +316,103 @@ pub const Client = struct {
         return self.session;
     }
 
-    /// Logs in when needed, also if the session has expired.
+    /// Logs in when needed, also if the session has expired. Without a login
+    /// in the config: error.QuickConnectNeeded.
     fn withSession(self: *Client, T: type, function: anytype, arg: anytype) !T {
         const session = try self.currentSession() orelse try self.login();
         return function(self, session, arg) catch |err| {
             if (err != error.Unauthorized) return err;
-            return function(self, try self.login(), arg);
+            return function(self, try self.relogin(session), arg);
         };
     }
 
+    fn quick(self: *const Client) bool {
+        return self.config.username.len == 0;
+    }
+
     fn login(self: *Client) !Session {
+        if (self.quick()) return self.storedSession();
         var scratch = std.heap.ArenaAllocator.init(self.gpa);
         defer scratch.deinit();
         const a = scratch.allocator();
-
-        const Reply = struct { AccessToken: []const u8, User: struct { Id: []const u8 } };
         const body = try std.json.Stringify.valueAlloc(a, .{
             .Username = self.config.username,
             .Pw = self.config.password,
         }, .{});
-        const reply = self.request(a, Reply, null, "/Users/AuthenticateByName", body) catch |err|
+        const reply = self.request(a, Authenticated, null, "/Users/AuthenticateByName", body) catch |err|
             return if (err == error.Unauthorized) error.LoginRejected else err;
-        const session: Session = .{
-            .token = try self.arena.dupe(u8, reply.AccessToken),
-            .user_id = try self.arena.dupe(u8, reply.User.Id),
-        };
+        return self.adopt(reply.AccessToken, reply.User.Id);
+    }
+
+    /// After the server rejected `old`. A token from Quick Connect is gone
+    /// for good, e.g. because the device was removed in Jellyfin.
+    fn relogin(self: *Client, old: Session) !Session {
+        if (!self.quick()) return self.login();
         try self.mutex.lock(self.http.io);
         defer self.mutex.unlock(self.http.io);
+        if (self.session) |current| if (std.mem.eql(u8, current.token, old.token)) {
+            std.log.warn("jellyfin: the stored login was rejected", .{});
+            self.session = null;
+            state.remove(self.http.io, token_file);
+        };
+        return error.QuickConnectNeeded;
+    }
+
+    const Authenticated = struct { AccessToken: []const u8, User: struct { Id: []const u8 } };
+
+    fn adopt(self: *Client, token: []const u8, user_id: []const u8) !Session {
+        try self.mutex.lock(self.http.io);
+        defer self.mutex.unlock(self.http.io);
+        // The arena only grows, but logins are rare.
+        const session: Session = .{ .token = try self.arena.dupe(u8, token), .user_id = try self.arena.dupe(u8, user_id) };
         self.session = session;
         return session;
+    }
+
+    /// The token from an earlier Quick Connect, if it was for this server.
+    fn storedSession(self: *Client) !Session {
+        var buf: [1024]u8 = undefined;
+        const text = state.read(self.http.io, token_file, &buf) orelse return error.QuickConnectNeeded;
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        const server = lines.next().?;
+        const token = lines.next() orelse "";
+        const user_id = lines.next() orelse "";
+        if (!std.mem.eql(u8, server, self.config.server) or token.len == 0 or user_id.len == 0)
+            return error.QuickConnectNeeded;
+        return self.adopt(token, user_id);
+    }
+
+    pub fn quickConnectEnabled(self: *Client) !bool {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        return self.request(scratch.allocator(), bool, null, "/QuickConnect/Enabled", null);
+    }
+
+    /// A new code, which the server forgets after a few minutes.
+    pub fn quickConnectInitiate(self: *Client, arena: std.mem.Allocator) !QuickConnectCode {
+        return self.request(arena, QuickConnectCode, null, "/QuickConnect/Initiate", "");
+    }
+
+    /// Whether the code was entered. error.NotFound once it has expired.
+    pub fn quickConnectEntered(self: *Client, secret: []const u8) !bool {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const path = try std.fmt.allocPrint(a, "/QuickConnect/Connect?secret={s}", .{secret});
+        const Reply = struct { Authenticated: bool };
+        return (try self.request(a, Reply, null, path, null)).Authenticated;
+    }
+
+    /// Logs in with the entered code and keeps the token for the next start.
+    pub fn quickConnectLogin(self: *Client, secret: []const u8) !void {
+        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+        defer scratch.deinit();
+        const a = scratch.allocator();
+        const body = try std.json.Stringify.valueAlloc(a, .{ .Secret = secret }, .{});
+        const reply = try self.request(a, Authenticated, null, "/Users/AuthenticateWithQuickConnect", body);
+        const session = try self.adopt(reply.AccessToken, reply.User.Id);
+        const text = try std.fmt.allocPrint(a, "{s}\n{s}\n{s}\n", .{ self.config.server, session.token, session.user_id });
+        if (!state.writeSecret(self.http.io, token_file, text)) std.log.warn("jellyfin: login not saved, Quick Connect is needed again at the next start", .{});
     }
 
     const Items = struct { Items: []Item };
@@ -588,6 +663,11 @@ pub const Client = struct {
             .keep_alive = false,
         });
         if (result.status == .unauthorized) return error.Unauthorized;
+        if (result.status == .not_found) {
+            // Without the query, which may hold a Quick Connect secret.
+            std.log.err("jellyfin: HTTP 404 for {s}", .{path[0 .. std.mem.indexOfScalar(u8, path, '?') orelse path.len]});
+            return error.NotFound;
+        }
         if (result.status.class() == .redirect) return error.ServerRedirects;
         if (result.status.class() != .success) {
             std.log.err("jellyfin: HTTP {d} for {s}", .{ @intFromEnum(result.status), path });

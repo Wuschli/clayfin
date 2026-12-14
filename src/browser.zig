@@ -6,6 +6,7 @@ const ui = @import("ui.zig");
 const renderer = @import("renderer.zig");
 const hidden = @import("hidden.zig");
 const Search = @import("search.zig").Search;
+const QuickConnect = @import("quickconnect.zig").QuickConnect;
 const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
 const jellyfin = @import("jellyfin.zig");
@@ -184,9 +185,12 @@ pub const Browser = struct {
     page: usize = 1,
     /// An app was chosen; Clayfin quits for it.
     launch: ?usize = null,
+    /// Shows its code instead of a page, until it logged in.
+    quick: ?QuickConnect = null,
 
     pub fn deinit(self: *Browser) void {
         self.cancel();
+        if (self.quick) |*quick| quick.deinit();
         if (self.mark.task) |*task| {
             const patience: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } };
             self.mark.done.waitTimeout(self.io, patience) catch std.log.warn("jellyfin: played state not saved", .{});
@@ -252,7 +256,45 @@ pub const Browser = struct {
     pub fn poll(self: *Browser) bool {
         const marked = self.pollMark();
         const loaded = self.pollLoad();
-        return self.pollSearch() or loaded or marked;
+        const quick = self.pollQuick();
+        return self.pollSearch() or loaded or marked or quick;
+    }
+
+    /// Instead of everything else, as nothing works without a login.
+    fn startQuickConnect(self: *Browser) void {
+        if (self.quick != null) return;
+        self.cancel();
+        self.menu = null;
+        if (self.info) |*info| info.deinit();
+        self.info = null;
+        if (self.search) |*search| search.deinit();
+        self.search = null;
+        for (self.levels.items) |*level| level.listing.deinit();
+        self.levels.clearRetainingCapacity();
+        if (self.home) |*home| home.deinit();
+        self.home = null;
+        self.row = 0;
+        self.search_button = false;
+        self.stale = false;
+        self.message = "";
+        self.quick = .{ .io = self.io, .gpa = self.gpa, .client = self.client, .wake = self.wake };
+        self.quick.?.start() catch |err| {
+            self.quick = null;
+            self.fail(err);
+        };
+    }
+
+    fn pollQuick(self: *Browser) bool {
+        const quick = &(self.quick orelse return false);
+        var changed = false;
+        const result = quick.poll(&changed) orelse return changed;
+        self.quick = null;
+        result catch |err| {
+            self.fail(err);
+            return true;
+        };
+        self.load(.home);
+        return true;
     }
 
     /// What is shown below menu and media info.
@@ -329,6 +371,10 @@ pub const Browser = struct {
         const result = self.mark.task.?.await(self.io);
         self.mark.task = null;
         result catch |err| {
+            if (err == error.QuickConnectNeeded) {
+                self.startQuickConnect();
+                return true;
+            }
             std.log.err("jellyfin: saving the played state: {t}", .{err});
             self.say("Could not save the change.");
             return true;
@@ -381,6 +427,7 @@ pub const Browser = struct {
     }
 
     fn refresh(self: *Browser) void {
+        if (self.quick != null) return;
         if (self.stale and self.loading == null and self.menu == null and self.currentPage() == .home) self.load(.home);
         _ = self.pollSearch();
     }
@@ -434,9 +481,11 @@ pub const Browser = struct {
     }
 
     fn fail(self: *Browser, err: anyerror) void {
+        if (err == error.QuickConnectNeeded) return self.startQuickConnect();
         std.log.err("jellyfin: {t}", .{err});
         self.say(switch (err) {
             error.LoginRejected => "Login rejected. Check username and password in the config.",
+            error.QuickConnectDisabled => "Quick Connect is off. Enable it in the dashboard (General), or put a login into the config.",
             error.ServerRedirects => "The server redirects. Put its final address (https?) into the config.",
             error.ConnectionRefused, error.HostUnreachable, error.NetworkUnreachable, error.Timeout, error.ConnectionTimedOut, error.UnknownHostName => "Server not reachable.",
             else => std.fmt.bufPrint(&self.message_buf, "Loading failed ({t}).", .{err}) catch "Loading failed.",
@@ -632,6 +681,7 @@ pub const Browser = struct {
     }
 
     fn act(self: *Browser, action: Action) void {
+        if (self.quick != null) return; // quitting still works
         if (self.menu) |*menu| return self.handleMenu(menu, action);
         if (self.info) |*info| {
             if (info.handle(action)) return;
@@ -840,6 +890,8 @@ pub const Browser = struct {
             self.layoutList(&self.levels.items[self.levels.items.len - 1], a, s, inner, h - pad - 64 * s - message_h);
         } else if (self.home) |home| {
             self.layoutHome(home.rows, s, inner, inner + pad, h - top - message_h, scrolled_gap);
+        } else if (self.quick) |*quick| {
+            self.layoutQuick(quick.code(), s, inner);
         } else {
             var retry = line(inner, 40 * s);
             mouse.spot(&retry, .retry);
@@ -850,6 +902,16 @@ pub const Browser = struct {
     }
 
     const search_field_h = 56;
+
+    fn layoutQuick(self: *Browser, code: []const u8, s: f32, w: f32) void {
+        ui.leaf(line(w, 40 * s));
+        self.textLine("Sign in with Quick Connect", 28 * s, ui.white, w, 48 * s);
+        ui.open(line(w, 150 * s));
+        if (code.len > 0) ui.text(code, 120 * s, ui.white) else ui.text("Connecting …", 24 * s, ui.grey);
+        ui.close();
+        self.textLine("Enter this code in a Jellyfin app where you are signed in: Settings → Quick Connect.", 22 * s, ui.grey, w, 40 * s);
+        self.textLine(self.client.config.server, 22 * s, ui.grey, w, 40 * s);
+    }
 
     /// Opens a line that starts with a back button for the mouse, if there is
     /// a way back. Returns the width that is left.

@@ -19,7 +19,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
       mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
       or off in an app although Clayfin uses the mouse.
 - [x] Default audio and subtitle tracks by language, in order of preference (see below).
-- [ ] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
+- [x] Quick Connect: without a login in `config.yml`, Clayfin shows a Quick Connect code (see below).
 - [ ] Start a video with another audio track than the default, from the context menu (see below).
 - [ ] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
 - [ ] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).

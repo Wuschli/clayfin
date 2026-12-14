@@ -1,8 +1,15 @@
 Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0.14 (in vendor/).
 
-Put your login into `config.yml` (plain text, so `chmod 600`):
+`config.yml` needs the address of the Jellyfin server:
 
     server: http://192.168.1.10:8096
+
+Clayfin then shows a Quick Connect code; enter it in another Jellyfin app where you are signed in
+(Settings → Quick Connect). The login is kept in `~/.local/state/clayfin/token`, so the code is needed
+only once, and again after the device was removed in Jellyfin. Quick Connect must be on in the server's
+dashboard (General). Instead, a login in `config.yml` also works and wins over a kept one (plain text,
+so `chmod 600`):
+
     username: name
     password: "secret"
 

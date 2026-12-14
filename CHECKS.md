@@ -47,6 +47,11 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Not yet on media-pc
 
+- [ ] Quick Connect: with `username` and `password` removed from `/etc/clayfin/config.yml`, Clayfin shows a
+      code; entering it on the phone (Settings → Quick Connect) opens the start page, and after a restart of
+      the service it starts without a code (`/home/tv/.local/state/clayfin/token` exists, mode 600). The
+      code is also in `journalctl _UID=1001`. Optional: with the login kept in the config, nothing changes.
+
 - [ ] Default audio and subtitle tracks by language (2d20fda): `git pull`, build, install, then a video
       with several audio tracks starts in the first language of `audio:` in `config.yml`.
 

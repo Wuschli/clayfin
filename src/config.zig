@@ -1,9 +1,10 @@
-//! Jellyfin login and preferred languages from a `key: value` file.
+//! Jellyfin server, login and preferred languages from a `key: value` file.
 const std = @import("std");
 const language = @import("language.zig");
 
 pub const Config = struct {
     server: []const u8 = "",
+    /// Empty: log in with Quick Connect.
     username: []const u8 = "",
     password: []const u8 = "",
     /// Preferred languages of the audio track, the first available wins.
@@ -96,8 +97,8 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
         std.log.err("config: 'server' must start with http:// or https://", .{});
         return error.InvalidConfig;
     }
-    if (config.username.len == 0) {
-        std.log.err("config: 'username' is missing", .{});
+    if (config.username.len == 0 and config.password.len > 0) {
+        std.log.err("config: 'password' without 'username'", .{});
         return error.InvalidConfig;
     }
     return config;
@@ -137,5 +138,8 @@ test parse {
     try std.testing.expectEqualStrings("none", config.subtitlesFor("ger")[0]);
     try std.testing.expectEqualStrings("none", config.subtitlesFor("")[0]);
     try std.testing.expectEqualStrings("x#y", value(" x#y # z"));
+
+    const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
+    try std.testing.expectEqualStrings("", quick.username);
     try std.testing.expectEqualStrings("", value(" # only a comment"));
 }
