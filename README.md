@@ -26,6 +26,11 @@ If no language of a list is there, the video waits with a menu of its tracks (au
 subtitles with "Off"). Its answer also counts for the next episodes of the same show, until Clayfin quits.
 Without `audio`, mpv chooses; without `subtitles`, videos start without them.
 
+Paused or on the start page, the picture dims after 5 minutes without a key (against burn-in); the next
+key only brings it back. Another time, or `off`:
+
+    dim_after: 10            # minutes
+
 Build libmpv once, and again whenever mpv changes:
 
     ./build-mpv.sh

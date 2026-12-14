@@ -208,6 +208,9 @@ pub const Play = struct {
     subtitle: ?SubtitleChoice = null,
     /// Started from another device, by this user (empty if unknown).
     started_by: ?[]const u8 = null,
+    /// The show or the film, and below it season, episode and title, or the year.
+    name: []const u8 = "",
+    about: []const u8 = "",
 
     pub const Stream = struct { kind: StreamKind, index: i64, mpv: i64 };
     pub const SubtitleChoice = union(enum) { off, track: i64 };
@@ -263,8 +266,13 @@ pub const AudioTracks = struct {
 /// The parts of an item that only matter for playback.
 const Details = struct {
     Id: []const u8,
+    Name: ?[]const u8 = null,
     Type: []const u8 = "",
     SeriesId: ?[]const u8 = null,
+    SeriesName: ?[]const u8 = null,
+    ParentIndexNumber: ?i64 = null,
+    IndexNumber: ?i64 = null,
+    ProductionYear: ?i64 = null,
     UserData: ?struct { PlaybackPositionTicks: ?i64 = null } = null,
     /// Media source → width → `TrickplayInfo`.
     Trickplay: ?std.json.Value = null,
@@ -696,6 +704,7 @@ pub const Client = struct {
                 break :blk &.{};
             },
         };
+        result.name, result.about = try titles(a, details);
         if (std.mem.eql(u8, details.Type, "Episode")) if (details.SeriesId) |series| {
             result.series = series;
             self.findNeighbours(a, session, series, &result) catch |err| switch (err) {
@@ -705,6 +714,23 @@ pub const Client = struct {
         };
         result.arena = arena;
         return result;
+    }
+
+    /// "Alpha Show" and "S1:E2  ·  Pilot", or "Film" and "2019".
+    fn titles(a: std.mem.Allocator, details: Details) !struct { []const u8, []const u8 } {
+        const name = details.Name orelse "";
+        if (!std.mem.eql(u8, details.Type, "Episode")) {
+            const year = if (details.ProductionYear) |y| try std.fmt.allocPrint(a, "{d}", .{y}) else "";
+            // Named after the file, the name may have it already.
+            if (year.len > 0 and std.mem.indexOf(u8, name, year) != null) return .{ name, "" };
+            return .{ name, year };
+        }
+        const series = details.SeriesName orelse return .{ name, "" };
+        const season = details.ParentIndexNumber orelse return .{ series, name };
+        const episode = details.IndexNumber orelse return .{ series, name };
+        const number = try std.fmt.allocPrint(a, "S{d}:E{d}", .{ season, episode });
+        if (name.len == 0) return .{ series, number };
+        return .{ series, try std.fmt.allocPrint(a, "{s}  ·  {s}", .{ number, name }) };
     }
 
     fn earlier(_: void, a: Chapter, b: Chapter) bool {

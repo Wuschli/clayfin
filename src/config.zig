@@ -13,6 +13,9 @@ pub const Config = struct {
     subtitles: []const []const u8 = &.{},
     /// Replaces `subtitles` for audio in a language.
     subtitles_for: []const SubtitlesFor = &.{},
+    /// Paused or on the start page, the picture dims after this many minutes
+    /// without a key. 0: never.
+    dim_after: u32 = 5,
 
     /// The subtitle languages for an audio track in `audio_language`.
     pub fn subtitlesFor(self: *const Config, audio_language: []const u8) []const []const u8 {
@@ -90,6 +93,12 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
             config.subtitles = try list(arena, v, number);
         } else if (std.mem.eql(u8, key, "subtitles_for")) {
             in_rules = true;
+        } else if (std.mem.eql(u8, key, "dim_after")) {
+            const minutes = if (std.mem.eql(u8, v, "off") or std.mem.eql(u8, v, "never")) 0 else std.fmt.parseInt(u32, std.mem.trimEnd(u8, std.mem.trimEnd(u8, v, "min"), " "), 10) catch {
+                std.log.err("config line {d}: 'dim_after' takes minutes, e.g. 5, or off", .{number});
+                return error.InvalidConfig;
+            };
+            config.dim_after = minutes;
         } else std.log.warn("config line {d}: unknown key", .{number});
     }
     config.subtitles_for = rules.items;
@@ -125,6 +134,7 @@ test parse {
         \\subtitles_for:
         \\  ja: [en]
         \\  zh: [de, en, none]
+        \\dim_after: 10 min
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
     try std.testing.expectEqualStrings("john-doe", config.username);
@@ -138,8 +148,11 @@ test parse {
     try std.testing.expectEqualStrings("none", config.subtitlesFor("ger")[0]);
     try std.testing.expectEqualStrings("none", config.subtitlesFor("")[0]);
     try std.testing.expectEqualStrings("x#y", value(" x#y # z"));
+    try std.testing.expectEqual(10, config.dim_after);
 
     const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
     try std.testing.expectEqualStrings("", quick.username);
+    try std.testing.expectEqual(5, quick.dim_after);
+    try std.testing.expectEqual(0, (try parse(arena.allocator(), "server: http://jf\ndim_after: off\n")).dim_after);
     try std.testing.expectEqualStrings("", value(" # only a comment"));
 }

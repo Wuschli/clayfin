@@ -21,6 +21,7 @@ const keyproxy = @import("keyproxy.zig");
 const volume_overlay = @import("overlay.zig");
 const seek = @import("seek.zig");
 const remote = @import("remote.zig");
+const pause = @import("pause.zig");
 const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
@@ -85,6 +86,9 @@ var notice_buf: [256]u8 = undefined;
 var notice_len: usize = 0;
 /// When it disappears, in SDL ticks. 0: not visible.
 var notice_until: u64 = 0;
+/// A key that only brought the dimmed picture back: its repetitions and its
+/// text do nothing either, until it is released.
+var waking_key: ?u32 = null;
 
 fn check(ok: bool) !void {
     if (!ok) {
@@ -333,6 +337,11 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
         }
     }
     return true;
+}
+
+/// Whether the controls disappear at `hide_at`. While paused they stay.
+fn controlsHide() bool {
+    return overlay and !idle and !paused and drag == null and !tracks.isAsking();
 }
 
 /// Keeps the controls on the screen. Returns true if they were hidden.
@@ -735,7 +744,8 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
         const track_w = @max(w - 128 * s, 1);
         const offers = anyOffer();
         const thick: f32 = if (row == .bar) 16 * s else 8 * s;
-        if (overlay) tracks.layout(track_w, h - (if (offers) 296 * s else 220 * s), s);
+        // The line at the top takes about 110 units.
+        if (overlay) tracks.layout(track_w, h - (if (offers) 296 * s else 220 * s) - (if (showInfo()) 110 * s else 0), s);
         if (offers) drawOffers(track_w, s);
         if (!overlay) {
             // Where bar and buttons would be, so the button stays in place.
@@ -768,10 +778,33 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
 }
 
 fn finishLayout(w: f32, h: f32) c.Clay_RenderCommandArray {
+    if (showInfo()) {
+        const video = playing.?;
+        pause.layout(.{ .name = video.name, .about = video.about, .position = seek.target orelse position, .duration = duration }, w, h / 720);
+    }
     if (!idle) stats.layout(h / 720);
     volume.layout(w, h / 720);
     layoutNotice(h / 720);
+    pause.layoutDim(w, h);
     return c.Clay_EndLayout();
+}
+
+/// What plays and when it ends, at the top: while paused, and with the controls.
+/// Not while the start asks for a track.
+fn showInfo() bool {
+    if (idle or playing == null or tracks.isAsking()) return false;
+    return paused or overlay;
+}
+
+/// Every key goes through here first. Returns true if it only brought the
+/// dimmed picture back.
+fn wakes(code: u32) bool {
+    const was_dimmed = pause.activity();
+    if (waking_key == code) return true;
+    if (!was_dimmed) return false;
+    waking_key = code;
+    held = null;
+    return true;
 }
 
 fn command(mpv: *c.mpv_handle, args: []const [*c]const u8) void {
@@ -833,6 +866,11 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                     3 => {
                         paused = @as(*c_int, @ptrCast(@alignCast(data))).* != 0;
                         stats.interrupt();
+                        // Paused, the controls stay; playing again, they hide
+                        // after the usual time.
+                        if (idle) {} else if (paused) {
+                            _ = showOverlay();
+                        } else if (overlay) hide_at = c.SDL_GetTicks() + overlay_ms;
                     },
                     4 => tracks.update(@ptrCast(@alignCast(data))),
                     5, 6 => {
@@ -893,6 +931,7 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
     settings = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
+    pause.dim_after_ms = @as(u64, settings.dim_after) * std.time.ms_per_min;
 
     // DRM vs. window is only a choice of SDL video driver.
     if (drm) {
@@ -1029,11 +1068,14 @@ pub fn main(init: std.process.Init) !u8 {
         var ev: c.SDL_Event = undefined;
         // Sleeps while there is nothing to do.
         var deadline: u64 = std.math.maxInt(u64);
-        if (overlay and !idle and drag == null and !tracks.isAsking()) deadline = hide_at;
+        if (controlsHide()) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         if (held) |hold| deadline = @min(deadline, hold.at);
         if (seek.target != null) deadline = @min(deadline, seek.send_at);
         if (notice_until != 0) deadline = @min(deadline, notice_until);
+        deadline = @min(deadline, pause.deadline());
+        // The clock at the top; while a video runs, its frames redraw it.
+        if (showInfo() and paused) deadline = @min(deadline, pause.nextMinute());
         var has = if (dirty)
             c.SDL_PollEvent(&ev)
         else if (deadline != std.math.maxInt(u64))
@@ -1044,11 +1086,16 @@ pub fn main(init: std.process.Init) !u8 {
             var action: ?Action = null;
             switch (ev.type) {
                 c.SDL_EVENT_QUIT => running = false,
-                c.SDL_EVENT_TEXT_INPUT => if (idle and browser.typing()) {
+                c.SDL_EVENT_TEXT_INPUT => if (waking_key != null) {
+                    continue;
+                } else if (idle and browser.typing()) {
                     browser.typed(std.mem.span(ev.text.text));
                     dirty = true;
                 },
-                c.SDL_EVENT_KEY_DOWN => if (idle and browser.typing() and writes(&browser, ev.key)) {
+                c.SDL_EVENT_KEY_DOWN => if (wakes(keyCode(ev.key))) {
+                    _ = isRepeat(ev.key); // keeps track of keys SDL does not know
+                    dirty = true;
+                } else if (idle and browser.typing() and writes(&browser, ev.key)) {
                     held = null;
                     dirty = true;
                 } else {
@@ -1067,14 +1114,22 @@ pub fn main(init: std.process.Init) !u8 {
                 },
                 c.SDL_EVENT_KEY_UP => {
                     if (ev.key.key == c.SDLK_UNKNOWN) raw_down = 0;
+                    if (waking_key == keyCode(ev.key)) {
+                        waking_key = null;
+                        continue;
+                    }
                     action = released(false, keyCode(ev.key));
                 },
-                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => {
+                c.SDL_EVENT_GAMEPAD_BUTTON_DOWN => if (pause.activity()) {
+                    held = null;
+                    dirty = true;
+                } else {
                     action = pressed(&browser, true, ev.gbutton.button, keymap.findButton(ev.gbutton.button));
                 },
                 c.SDL_EVENT_GAMEPAD_BUTTON_UP => action = released(true, ev.gbutton.button),
                 c.SDL_EVENT_GAMEPAD_ADDED => _ = c.SDL_OpenGamepad(ev.gdevice.which),
                 c.SDL_EVENT_MOUSE_MOTION => if (mouse.enabled) {
+                    if (pause.activity()) dirty = true;
                     const density = c.SDL_GetWindowPixelDensity(window);
                     if (mouse.moveTo(ev.motion.x * density, ev.motion.y * density) and (idle or paused)) dirty = true;
                     if (idle or (ev.motion.xrel == 0 and ev.motion.yrel == 0)) continue;
@@ -1088,6 +1143,10 @@ pub fn main(init: std.process.Init) !u8 {
                 },
                 c.SDL_EVENT_MOUSE_BUTTON_DOWN => if (mouse.enabled) {
                     held = null;
+                    if (pause.activity()) {
+                        dirty = true;
+                        continue;
+                    }
                     switch (ev.button.button) {
                         c.SDL_BUTTON_LEFT, c.SDL_BUTTON_RIGHT => {
                             if (mouse.stale) continue;
@@ -1112,6 +1171,10 @@ pub fn main(init: std.process.Init) !u8 {
                     seekTo(mpv, d * duration);
                 },
                 c.SDL_EVENT_MOUSE_WHEEL => if (mouse.enabled) {
+                    if (pause.activity()) {
+                        dirty = true;
+                        continue;
+                    }
                     var right = ev.wheel.x;
                     var down = -ev.wheel.y;
                     if (c.SDL_GetModState() & c.SDL_KMOD_SHIFT != 0 and right == 0) std.mem.swap(f32, &right, &down);
@@ -1144,6 +1207,8 @@ pub fn main(init: std.process.Init) !u8 {
                     remote_queued = null;
                 }
                 while (control.take()) |order| {
+                    // Another device does not need a key first.
+                    if (pause.activity()) dirty = true;
                     if (try obey(mpv, window, &browser, order, &running)) dirty = true;
                 }
                 if (browser.poll()) {
@@ -1227,7 +1292,7 @@ pub fn main(init: std.process.Init) !u8 {
             if (!idle) seekTo(mpv, t);
             dirty = true;
         }
-        if (overlay and !idle and drag == null and !tracks.isAsking() and c.SDL_GetTicks() >= hide_at) {
+        if (controlsHide() and c.SDL_GetTicks() >= hide_at) {
             overlay = false;
             mouse.active = false;
             tracks.close();
@@ -1245,6 +1310,8 @@ pub fn main(init: std.process.Init) !u8 {
             notice_until = 0;
             dirty = true;
         }
+        if (pause.update(idle or paused)) dirty = true;
+        if (showInfo() and paused and pause.minuteChanged()) dirty = true;
         if (volume.expired()) {
             volume.save(init.io);
             if (idle or paused) dirty = true;

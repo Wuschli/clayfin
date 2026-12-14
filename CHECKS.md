@@ -81,3 +81,10 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service
       inactive, but DP-1 still `enabled` and `dpms=On`, although `ExecStopPost` ran `tv-hdmi-power.sh off`.
       Suspected: systemd resets the TTY afterwards, which unblanks the console. Needs `sudo` to test.
+
+## Pause screen (not yet pushed)
+
+- [ ] On pause, title, clock and "ends at … · … left" show at the top, and the controls stay until playback
+      goes on; the clock is right (time zone of media-pc) and moves on while paused.
+- [ ] After 5 minutes paused, or on the start page, the picture dims; the next key of the remote only brings
+      it back (a paused video stays paused).

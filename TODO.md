@@ -23,14 +23,15 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Start a video with another audio track than the default, from the context menu (see below).
 - [x] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
 - [x] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
-- [ ] HDMI-CEC: switch the TV on and off with Clayfin, and its input to the box (see below).
-- [ ] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
+- [x] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
 - [ ] Length and end time of the selected video in a small line below its cover, e.g. "1 h 52 min · ends at
       22:41", so it is known before the start; Enter still plays at once (no detail page).
 - [ ] Wake-on-LAN for the server, when it does not answer (see below).
 - [ ] Wake-on-LAN for the TV, if it has no CEC but is on the network (see below).
 - [ ] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
 - [ ] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
+- [ ] On hold until there is hardware for it: HDMI-CEC, switch the TV on and off with Clayfin, and its
+      input to the box (see below).
 - [ ] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
       buttons, magnifier, volume).
 
@@ -133,6 +134,13 @@ Clayfin, then pause, seek and volume from there.
 
 ## HDMI-CEC
 
+On hold (2026-12-14): no machine can do CEC yet. media-pc (i915) has the TV on DP-1
+through an active DP→HDMI adapter that does not pass CEC on: no `/dev/cec*`, although
+the kernel has `cec` loaded and `CONFIG_DRM_DISPLAY_DP_AUX_CEC=y`; `cec-client` and `cec-ctl` are installed.
+The development laptop (amdgpu) has no CEC device either. Needed first: an adapter with CEC over DP-AUX
+(some Club3D) or Pulse-Eight's USB-CEC adapter. Then use the kernel's CEC API (`/dev/cecN`) rather than
+libcec; locally testable with the emulated CEC of `vivid` (`modprobe vivid`).
+
 The box tells the TV over HDMI what to do: libcec (`cec-client` for tests), and the box's HDMI port must
 support CEC (on Intel often only with an adapter such as Pulse-Eight's; to find out on media-pc).
 
@@ -148,6 +156,11 @@ support CEC (on Intel often only with an adapter such as Pulse-Eight's; to find 
 - After a few minutes paused (or idle on the start page) the picture dims, against burn-in on OLED TVs;
   any key brings it back without doing anything else.
 - The end time is also useful elsewhere: in the controls next to the remaining time.
+- Done this way (`src/pause.zig`, `src/clock.zig`): while paused the controls stay on the screen (they
+  hide again 4 s after playback goes on). The line shows while paused and whenever the controls are up, over a shade that fades out downwards; not while the start asks for a track. The clock comes from
+  `SDL_TimeToDateTime` (local time) and is redrawn each minute. `dim_after: 5` (minutes, `off`) in
+  `config.yml`; the picture dims to about 15 %, also on any page of the browser. A command from the
+  phone brings it back as well and is carried out.
 - Before the start: below the selected cover (start page, lists, search) "1 h 52 min · ends at 22:41",
   from `RunTimeTicks`; for a started video the remaining time and its end time.
 
