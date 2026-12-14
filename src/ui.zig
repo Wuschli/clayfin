@@ -1,6 +1,8 @@
 //! Shorthands for declaring Clay elements.
 const std = @import("std");
 const c = @import("c");
+const renderer = @import("renderer.zig");
+const Icon = @import("icons.zig").Icon;
 
 pub const white = c.Clay_Color{ .r = 255, .g = 255, .b = 255, .a = 255 };
 pub const grey = c.Clay_Color{ .r = 170, .g = 170, .b = 180, .a = 255 };
@@ -39,6 +41,13 @@ pub fn close() void {
 pub fn leaf(d: c.Clay_ElementDeclaration) void {
     open(d);
     close();
+}
+
+/// An icon of the icon font, `size` pixels square.
+pub fn icon(which: Icon, size: f32, color: c.Clay_Color) void {
+    var d = box(size, size, color, 0);
+    renderer.icon(&d, which);
+    leaf(d);
 }
 
 /// `string` must stay valid until the frame is drawn.

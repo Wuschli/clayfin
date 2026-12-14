@@ -26,6 +26,9 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "c", .module = tc.createModule() }},
     });
     mod.addIncludePath(b.path("vendor"));
+    // The default icon font, built in (text.zig).
+    mod.addAnonymousImport("lucide.ttf", .{ .root_source_file = b.path("vendor/lucide/lucide.ttf") });
+    mod.addAnonymousImport("lucide-codepoints.txt", .{ .root_source_file = b.path("vendor/lucide/codepoints.txt") });
     mod.addCSourceFile(.{ .file = b.path("src/clay.c"), .flags = &.{"-O2"} });
     mod.addCSourceFile(.{ .file = b.path("src/jpeg.c"), .flags = &.{"-O2"} });
     mod.linkSystemLibrary("SDL3", .{});

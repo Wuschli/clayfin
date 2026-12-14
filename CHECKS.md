@@ -130,3 +130,10 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] `refresh_rate_wait` long enough for the TV (and the DP→HDMI adapter); else raise it.
 - [ ] Opening an app and coming back while the mode is switched: the app and Clayfin show at the normal mode.
 - [ ] Without the line, or with `refresh_rate: fixed`: everything stays at 60 Hz as before.
+
+## Icons from Lucide (not yet committed)
+
+- [ ] The player's buttons, the search button and the volume indicator show Lucide's icons, sharp at the
+      TV's resolution (no blur, no cut-off edges).
+- [ ] In an app, the volume indicator (`--volume-overlay`) shows the same loudspeaker icons.
+- [ ] Optional: another `icon_font` in `/etc/clayfin/config.yml` changes the icons; nothing to add otherwise.

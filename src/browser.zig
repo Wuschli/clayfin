@@ -3,7 +3,7 @@
 const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
-const renderer = @import("renderer.zig");
+const Icon = @import("icons.zig").Icon;
 const hidden = @import("hidden.zig");
 const Search = @import("search.zig").Search;
 const QuickConnect = @import("quickconnect.zig").QuickConnect;
@@ -1147,22 +1147,16 @@ pub const Browser = struct {
         const useful = if (self.busy()) self.home != null or self.search != null else self.currentPage() != .home;
         if (!mouse.enabled or !useful) return w;
         const size = 44 * s;
-        roundButton(.back, &renderer.triangle_left, size, 14 * s, 18 * s, false);
+        roundButton(.back, .back, size, 24 * s, false);
         return @max(w - size - gap, 1);
     }
 
-    fn roundButton(target: mouse.Target, shape: *const renderer.Shape, size: f32, w: f32, h: f32, faint: bool) void {
+    fn roundButton(target: mouse.Target, icon: Icon, size: f32, icon_size: f32, faint: bool) void {
         var face = ui.box(size, size, if (mouse.over(target) and !faint) ui.hover else ui.dim, size / 2);
         face.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
-        // The eye takes the middle of the area for the center, which is a third
-        // of the width away from the base. Moves it by a sixth.
-        const shift: u16 = @intFromFloat(@round(w / 3));
-        if (shape.* == renderer.triangle_right) face.layout.padding.left = shift else face.layout.padding.right = shift;
         mouse.spot(&face, target);
         ui.open(face);
-        var icon = ui.box(w, h, if (faint) ui.grey else ui.white, 0);
-        icon.custom.customData = @constCast(shape);
-        ui.leaf(icon);
+        ui.icon(icon, icon_size, if (faint) ui.grey else ui.white);
         ui.close();
     }
 
@@ -1354,8 +1348,8 @@ pub const Browser = struct {
         const title_w = if (arrows) @max(w - 2 * (size + gap), 1) else w;
         self.textLine(row.title, 20 * s, if (i == self.row) ui.white else ui.grey, title_w, h);
         if (!arrows) return;
-        roundButton(.{ .shift = .{ .row = i, .forward = false } }, &renderer.triangle_left, size, 9 * s, 12 * s, row.scroll.goal <= 0);
-        roundButton(.{ .shift = .{ .row = i, .forward = true } }, &renderer.triangle_right, size, 9 * s, 12 * s, row.scroll.goal >= row.scroll.last);
+        roundButton(.{ .shift = .{ .row = i, .forward = false } }, .scroll_left, size, 18 * s, row.scroll.goal <= 0);
+        roundButton(.{ .shift = .{ .row = i, .forward = true } }, .scroll_right, size, 18 * s, row.scroll.goal >= row.scroll.last);
     }
 
     fn searchButton(active: bool, s: f32) void {
@@ -1369,9 +1363,7 @@ pub const Browser = struct {
         face.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
         ui.open(face);
         defer ui.close();
-        var icon = ui.box(26 * s, 26 * s, ui.white, 0);
-        icon.custom.customData = @constCast(&renderer.magnifier);
-        ui.leaf(icon);
+        ui.icon(.search, 26 * s, ui.white);
     }
 
     fn card(self: *Browser, row: jellyfin.Row, item: jellyfin.Item, active: bool, target: mouse.Target, s: f32) void {

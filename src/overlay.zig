@@ -18,11 +18,13 @@ const text = @import("text.zig");
 const ui = @import("ui.zig");
 const volume = @import("volume.zig");
 const Action = @import("keymap.zig").Action;
+const Config = @import("config.zig").Config;
 
-pub fn run(io: std.Io, gpa: std.mem.Allocator) u8 {
+/// `settings` only for the icons.
+pub fn run(io: std.Io, gpa: std.mem.Allocator, settings: Config) u8 {
     if (!volume.initSystem(io, gpa)) return 1;
     defer volume.deinit(io);
-    var shown: ?Indicator = Indicator.open(gpa) catch |err| blk: {
+    var shown: ?Indicator = Indicator.open(gpa, settings) catch |err| blk: {
         std.log.warn("volume overlay: no window ({t}: {s}), only the volume changes", .{ err, c.SDL_GetError() });
         break :blk null;
     };
@@ -78,7 +80,7 @@ const Indicator = struct {
     at: [2]f32,
     visible: bool = false,
 
-    fn open(gpa: std.mem.Allocator) !Indicator {
+    fn open(gpa: std.mem.Allocator, settings: Config) !Indicator {
         _ = c.SDL_SetHint(c.SDL_HINT_VIDEO_DRIVER, "x11");
         _ = c.SDL_SetHint(c.SDL_HINT_X11_FORCE_OVERRIDE_REDIRECT, "1");
         _ = c.SDL_SetHint(c.SDL_HINT_X11_WINDOW_TYPE, "_NET_WM_WINDOW_TYPE_NOTIFICATION");
@@ -115,6 +117,7 @@ const Indicator = struct {
         try renderer.init();
         try text.init(gpa);
         errdefer text.deinit(gpa);
+        try text.initIcons(settings.icon_font, settings.icons);
 
         const clay_mem = try gpa.alloc(u8, c.Clay_MinMemorySize());
         _ = c.Clay_Initialize(

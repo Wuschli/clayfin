@@ -1,4 +1,5 @@
-Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0.14 (in vendor/).
+Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0.14 and the Lucide icon font
+(both in vendor/, Lucide built into the program; `vendor/lucide/update.sh [VERSION]` fetches another version).
 
 `config.yml` needs the address of the Jellyfin server:
 
@@ -51,6 +52,23 @@ it (23.976 fps → 23.976 Hz, else 24 Hz; 25 → 50 Hz; 30 → stays at 60 Hz), 
 The TV goes black for a moment at each switch; meanwhile the start page stays and keys do nothing. Back to
 the normal mode when the video stops, not between episodes of the same rate. At the start the log lists the rates the TV
 offers at its resolution, and later which one was chosen (`refresh rate: …`).
+
+The icons come from an icon font, by default Lucide (built in). Another font, and other glyphs for some
+icons:
+
+    icon_font: /usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf   # a .ttf or .otf
+    icons:
+      audio: musicalnote     # the glyph's name in the font
+      play: U+25B6           # or its code point
+      stop: ■                # or the character
+
+A glyph is named as on lucide.dev for Lucide, otherwise by the glyph name in the font (shown e.g. by FontForge)
+or by its code point. An icon without a line takes the glyph of its Lucide name from `icon_font` if the font
+has one, and else Lucide's; a glyph that is not there is logged and Lucide's is used. Without `icon_font`,
+the lines pick other Lucide icons (`audio: audio-lines`). The icons: `play`, `pause`, `previous` and `next`
+(chapter), `stop`, `audio`, `subtitles`, `previous_episode`, `next_episode`, `back`, `scroll_left`,
+`scroll_right`, `search`, `volume_muted`, `volume_zero`, `volume_low`, `volume_high`. Each is drawn in its
+em square, centred in its place; single-colour glyphs only (no colour emoji).
 
 Build libmpv once, and again whenever mpv changes:
 

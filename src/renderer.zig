@@ -1,6 +1,9 @@
-//! Minimal Clay renderer: rounded rectangles, images and text, one draw call per quad.
+//! Minimal Clay renderer: rounded rectangles, images, text and icons, one draw
+//! call per quad.
+const std = @import("std");
 const c = @import("c");
 const text = @import("text.zig");
+const Icon = @import("icons.zig").Icon;
 const Image = @import("images.zig").Image;
 
 const vs =
@@ -18,32 +21,17 @@ const vs =
 const fs =
     \\#version 300 es
     \\precision highp float;
-    \\uniform vec4 rect; uniform vec4 color; uniform float radius; uniform float tri;
+    \\uniform vec4 rect; uniform vec4 color; uniform float radius;
     \\uniform bool glyph; uniform bool image; uniform sampler2D atlas;
     \\in vec2 local; in vec2 tex; out vec4 frag;
     \\void main() {
     \\  if (glyph) { frag = vec4(color.rgb, color.a * texture(atlas, tex).r); return; }
     \\  vec2 d = abs(local) - rect.zw * 0.5 + radius;
     \\  float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
-    \\  float x = local.x * tri;
-    \\  if (tri != 0.0) dist = max(abs(local.y) - rect.w * 0.5 * (0.5 - x / rect.z), -x - rect.z * 0.5);
-    \\  if (tri == 2.0) {
-    \\    vec2 p = local / rect.zw;
-    \\    float ring = abs(length(p + 0.1) - 0.32);
-    \\    vec2 h = p - 0.13;
-    \\    float handle = length(h - clamp((h.x + h.y) * 0.5, 0.0, 0.3));
-    \\    dist = (min(ring, handle) - 0.06) * rect.z;
-    \\  }
     \\  vec4 fill = image ? texture(atlas, tex) : color;
     \\  frag = vec4(fill.rgb, fill.a * clamp(0.5 - dist, 0.0, 1.0));
     \\}
 ;
-
-/// What a custom element shows: its `customData` points to one of these.
-pub const Shape = f32;
-pub const triangle_right: Shape = 1;
-pub const triangle_left: Shape = -1;
-pub const magnifier: Shape = 2;
 
 var program: c.GLuint = 0;
 var vao: c.GLuint = 0;
@@ -51,7 +39,6 @@ var u_rect: c.GLint = 0;
 var u_screen: c.GLint = 0;
 var u_color: c.GLint = 0;
 var u_radius: c.GLint = 0;
-var u_tri: c.GLint = 0;
 var u_uv: c.GLint = 0;
 var u_glyph: c.GLint = 0;
 var u_image: c.GLint = 0;
@@ -79,11 +66,21 @@ pub fn init() !void {
     u_screen = c.glGetUniformLocation(program, "screen");
     u_color = c.glGetUniformLocation(program, "color");
     u_radius = c.glGetUniformLocation(program, "radius");
-    u_tri = c.glGetUniformLocation(program, "tri");
     u_uv = c.glGetUniformLocation(program, "uv");
     u_glyph = c.glGetUniformLocation(program, "glyph");
     u_image = c.glGetUniformLocation(program, "image");
     c.glGenVertexArrays(1, &vao);
+}
+
+/// A glyph of the atlas with its origin at (x, y).
+fn drawGlyph(g: text.Glyph, x: f32, y: f32) void {
+    if (g.w == 0) return;
+    const scale = 1.0 / @as(f32, text.atlas_size);
+    const gw: f32 = @floatFromInt(g.w);
+    const gh: f32 = @floatFromInt(g.h);
+    c.glUniform4f(u_rect, x + @as(f32, @floatFromInt(g.left)), y - @as(f32, @floatFromInt(g.top)), gw, gh);
+    c.glUniform4f(u_uv, @as(f32, @floatFromInt(g.x)) * scale, @as(f32, @floatFromInt(g.y)) * scale, gw * scale, gh * scale);
+    c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
 }
 
 fn drawText(b: c.Clay_BoundingBox, data: c.Clay_TextRenderData) void {
@@ -93,20 +90,31 @@ fn drawText(b: c.Clay_BoundingBox, data: c.Clay_TextRenderData) void {
     // Whole pixels keep the glyphs sharp.
     var x = @round(b.x);
     const baseline = @round(b.y) + text.ascent(data.fontSize);
-    const scale = 1.0 / @as(f32, text.atlas_size);
     var it = text.iterate(data.stringContents);
     while (it.nextCodepoint()) |cp| {
         const g = text.glyph(data.fontSize, cp);
-        if (g.w > 0) {
-            const gw: f32 = @floatFromInt(g.w);
-            const gh: f32 = @floatFromInt(g.h);
-            c.glUniform4f(u_rect, x + @as(f32, @floatFromInt(g.left)), baseline - @as(f32, @floatFromInt(g.top)), gw, gh);
-            c.glUniform4f(u_uv, @as(f32, @floatFromInt(g.x)) * scale, @as(f32, @floatFromInt(g.y)) * scale, gw * scale, gh * scale);
-            c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
-        }
+        drawGlyph(g, x, baseline);
         x += g.advance;
     }
     c.glUniform1i(u_glyph, 0);
+}
+
+/// A custom element: its `customData` points to the icon, see `icon`.
+fn drawIcon(b: c.Clay_BoundingBox, data: c.Clay_CustomRenderData) void {
+    const which: *const Icon = @ptrCast(@alignCast(data.customData orelse return));
+    const col = data.backgroundColor;
+    c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
+    c.glUniform1i(u_glyph, 1);
+    const placed = text.icon(which.*, b.width, b.height);
+    drawGlyph(placed.glyph, @round(b.x) + placed.x, @round(b.y) + placed.y);
+    c.glUniform1i(u_glyph, 0);
+}
+
+const all_icons = std.enums.values(Icon);
+
+/// Lets a custom element `d` show `which` in its background color.
+pub fn icon(d: *c.Clay_ElementDeclaration, which: Icon) void {
+    d.custom.customData = @constCast(&all_icons[@intFromEnum(which)]);
 }
 
 fn drawImage(b: c.Clay_BoundingBox, data: c.Clay_ImageRenderData) void {
@@ -117,7 +125,6 @@ fn drawImage(b: c.Clay_BoundingBox, data: c.Clay_ImageRenderData) void {
     const v = b.height / (image.h * scale);
     c.glBindTexture(c.GL_TEXTURE_2D, image.texture);
     c.glUniform1i(u_image, 1);
-    c.glUniform1f(u_tri, 0);
     c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
     const r = image.region;
     c.glUniform4f(u_uv, r[0] + r[2] * (1 - u) / 2, r[1] + r[3] * (1 - v) / 2, r[2] * u, r[3] * v);
@@ -187,12 +194,14 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
             drawImage(cmd.boundingBox, cmd.renderData.image);
             continue;
         }
-        const tri = cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_CUSTOM;
-        if (!tri and cmd.commandType != c.CLAY_RENDER_COMMAND_TYPE_RECTANGLE) continue;
+        if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_CUSTOM) {
+            drawIcon(cmd.boundingBox, cmd.renderData.custom);
+            continue;
+        }
+        if (cmd.commandType != c.CLAY_RENDER_COMMAND_TYPE_RECTANGLE) continue;
         const b = cmd.boundingBox;
-        const col = if (tri) cmd.renderData.custom.backgroundColor else cmd.renderData.rectangle.backgroundColor;
-        const radius = if (tri) 0 else cmd.renderData.rectangle.cornerRadius.topLeft;
-        c.glUniform1f(u_tri, if (tri) @as(*const Shape, @ptrCast(@alignCast(cmd.renderData.custom.customData))).* else 0);
+        const col = cmd.renderData.rectangle.backgroundColor;
+        const radius = cmd.renderData.rectangle.cornerRadius.topLeft;
         c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
         c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
         c.glUniform1f(u_radius, radius);

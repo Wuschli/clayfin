@@ -6,6 +6,7 @@
 const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
+const icons = @import("icons.zig");
 const state = @import("state.zig");
 const Action = @import("keymap.zig").Action;
 
@@ -22,7 +23,6 @@ var changed = false; // by the user, not saved yet
 /// When the indicator disappears, in SDL ticks. 0: not visible.
 pub var hide_at: u64 = 0;
 
-var triangle_left: f32 = -1; // direction for the renderer's triangle
 var label: [8]u8 = undefined;
 var saved: ?f64 = null;
 
@@ -281,19 +281,8 @@ pub fn layoutAt(at: [2]f32, s: f32) void {
     panel.floating.offset = .{ .x = at[0], .y = at[1] };
     ui.open(panel);
 
-    // A loudspeaker: a small box in front of a cone.
     const color = if (muted) ui.grey else ui.white;
-    ui.open(ui.box(15 * s, 16 * s, ui.none, 0));
-    var magnet = ui.box(5 * s, 8 * s, color, s);
-    magnet.floating.attachTo = c.CLAY_ATTACH_TO_PARENT;
-    magnet.floating.offset = .{ .x = 0, .y = 4 * s };
-    ui.leaf(magnet);
-    var cone = ui.box(13 * s, 16 * s, color, 0);
-    cone.floating.attachTo = c.CLAY_ATTACH_TO_PARENT;
-    cone.floating.offset = .{ .x = 2 * s, .y = 0 };
-    cone.custom.customData = &triangle_left;
-    ui.leaf(cone);
-    ui.close();
+    ui.icon(icons.volume(level, muted), 20 * s, color);
 
     const track = 90 * s;
     ui.open(ui.box(track, 4 * s, ui.dim, 2 * s));

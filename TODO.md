@@ -38,8 +38,8 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
 - [ ] On hold until there is hardware for it: HDMI-CEC, switch the TV on and off with Clayfin, and its
       input to the box (see below).
-- [ ] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
-      buttons, magnifier, volume).
+- [x] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
+      buttons, magnifier, volume). From an icon font (Lucide built in), exchangeable in `config.yml`.
 
 To evaluate:
 

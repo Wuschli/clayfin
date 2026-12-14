@@ -4,6 +4,7 @@ const renderer = @import("renderer.zig");
 const keymap = @import("keymap.zig");
 const text = @import("text.zig");
 const ui = @import("ui.zig");
+const icons = @import("icons.zig");
 const config = @import("config.zig");
 const jellyfin = @import("jellyfin.zig");
 const Browser = @import("browser.zig").Browser;
@@ -665,13 +666,7 @@ fn drawButton(button: Button, s: f32) void {
         ui.open(pill);
         const next = button == .next_episode;
         if (next) ui.text("Next episode", 20 * s, ui.white);
-        var icon = std.mem.zeroes(c.Clay_ElementDeclaration);
-        icon.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
-        ui.open(icon);
-        if (!next) ui.leaf(ui.box(3 * s, 14 * s, ui.white, s));
-        triangle(12 * s, 14 * s, if (next) &renderer.triangle_right else &renderer.triangle_left);
-        if (next) ui.leaf(ui.box(3 * s, 14 * s, ui.white, s));
-        ui.close();
+        ui.icon(if (next) .next_episode else .previous_episode, 24 * s, ui.white);
         if (!next) ui.text("Previous episode", 20 * s, ui.white);
         ui.close();
         return;
@@ -679,39 +674,19 @@ fn drawButton(button: Button, s: f32) void {
     var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
     mouse.spot(&d, target);
     d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
-    d.layout.childGap = @intFromFloat(if (button == .play) 6 * s else 2 * s);
     ui.open(d);
     defer ui.close();
-    switch (button) {
-        .previous => {
-            ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
-            triangle(15 * s, 18 * s, &renderer.triangle_left);
-        },
-        .play => if (paused) {
-            // Its visual center is not that of its box.
-            ui.leaf(ui.box(0.01, 22 * s, ui.none, 0));
-            triangle(19 * s, 22 * s, &renderer.triangle_right);
-        } else {
-            ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
-            ui.leaf(ui.box(6 * s, 22 * s, ui.white, 2 * s));
-        },
-        .next => {
-            triangle(15 * s, 18 * s, &renderer.triangle_right);
-            ui.leaf(ui.box(3 * s, 18 * s, ui.white, s));
-        },
-        .stop => ui.leaf(ui.box(18 * s, 18 * s, ui.white, 2 * s)),
-        .audio => {
-            // A note: its head, then the stem.
-            var note = std.mem.zeroes(c.Clay_ElementDeclaration);
-            note.layout.childAlignment.y = c.CLAY_ALIGN_Y_BOTTOM;
-            ui.open(note);
-            ui.leaf(ui.box(11 * s, 9 * s, ui.white, 4.5 * s));
-            ui.leaf(ui.box(3 * s, 22 * s, ui.white, s));
-            ui.close();
-        },
-        .subtitles => ui.text("CC", 19 * s, if (tracks.active() or focused) ui.white else ui.grey),
+    const icon: icons.Icon = switch (button) {
+        .previous => .previous,
+        .play => if (paused) .play else .pause,
+        .next => .next,
+        .stop => .stop,
+        .audio => .audio,
+        .subtitles => .subtitles,
         .previous_episode, .next_episode => unreachable,
-    }
+    };
+    const faint = button == .subtitles and !tracks.active() and !focused;
+    ui.icon(icon, 26 * s, if (faint) ui.grey else ui.white);
 }
 
 /// Right-aligned in a line of width `w`.
@@ -754,12 +729,6 @@ fn drawButtons(w: f32, s: f32) void {
         if (!overlay and (button != .next_episode or !inCredits())) continue;
         drawButton(button, s);
     }
-}
-
-fn triangle(w: f32, h: f32, direction: *const renderer.Shape) void {
-    var d = ui.box(w, h, ui.white, 0);
-    d.custom.customData = @constCast(direction);
-    ui.leaf(d);
 }
 
 /// Where the preview above the bar shows, in seconds: the place the mouse
@@ -944,6 +913,7 @@ pub fn main(init: std.process.Init) !u8 {
     var apps_path: []const u8 = "apps.yml";
     var mpv_conf: [:0]const u8 = "mpv.conf";
     var mpv_conf_given = false;
+    var only_volume = false;
     var args = init.minimal.args.iterate();
     _ = args.skip();
     while (args.next()) |arg| {
@@ -959,8 +929,9 @@ pub fn main(init: std.process.Init) !u8 {
             const no_mouse = if (args.next()) |a| std.mem.eql(u8, a, "--no-mouse") else false;
             return keyproxy.run(init.io, map, !no_mouse, keymap.linuxName);
         } else if (std.mem.eql(u8, arg, "--volume-overlay")) {
-            // Also for deploy/session.sh: the volume keys in an app.
-            return volume_overlay.run(init.io, gpa);
+            // Also for deploy/session.sh: the volume keys in an app. Takes
+            // Clayfin's arguments for the icons in config.yml.
+            only_volume = true;
         } else if (std.mem.eql(u8, arg, "--apps")) {
             apps_path = args.next() orelse return error.MissingAppsPath;
         } else if (std.mem.eql(u8, arg, "--keys")) {
@@ -976,6 +947,10 @@ pub fn main(init: std.process.Init) !u8 {
             std.log.err("unknown argument '{s}'", .{arg});
             std.process.exit(2);
         }
+    }
+    if (only_volume) {
+        const icons_from = config.load(init.io, init.arena.allocator(), config_path) catch config.Config{};
+        return volume_overlay.run(init.io, gpa, icons_from);
     }
     settings = config.load(init.io, init.arena.allocator(), config_path) catch std.process.exit(1);
     pause.dim_after_ms = @as(u64, settings.dim_after) * std.time.ms_per_min;
@@ -1016,6 +991,7 @@ pub fn main(init: std.process.Init) !u8 {
     try renderer.init();
     try text.init(gpa);
     defer text.deinit(gpa);
+    try text.initIcons(settings.icon_font, settings.icons);
 
     const clay_mem = try gpa.alloc(u8, c.Clay_MinMemorySize());
     defer gpa.free(clay_mem);

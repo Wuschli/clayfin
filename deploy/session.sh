@@ -113,7 +113,7 @@ volume() {
     if [[ -z ${OVERLAY_PID:-} ]] || ! kill -0 "$OVERLAY_PID" 2>/dev/null; then
         local display
         display=$(app_display "$2")
-        coproc OVERLAY { DISPLAY=$display exec "$CLAYFIN" --volume-overlay; }
+        coproc OVERLAY { DISPLAY=$display exec "$CLAYFIN" --volume-overlay --config "$CLAYFIN_CONFIG"; }
     fi
     echo "$1" >&"${OVERLAY[1]}"
 }
@@ -230,11 +230,14 @@ if [[ ${1:-} == --watch ]]; then
     exit 0
 fi
 
-# The keys file Clayfin gets.
+# The keys and config files Clayfin gets; the volume overlay takes the icons
+# from the config.
 KEYS=keys.yml
+export CLAYFIN_CONFIG=config.yml
 args=("$@")
 for ((i = 0; i < ${#args[@]} - 1; i++)); do
     [[ ${args[i]} == --keys ]] && KEYS=${args[i + 1]}
+    [[ ${args[i]} == --config ]] && CLAYFIN_CONFIG=${args[i + 1]}
 done
 
 while true; do

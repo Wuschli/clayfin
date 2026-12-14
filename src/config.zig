@@ -1,7 +1,8 @@
-//! Jellyfin server, login and preferred languages from a `key: value` file.
+//! Jellyfin server, login, preferred languages and more from a `key: value` file.
 const std = @import("std");
 const language = @import("language.zig");
 const wol = @import("wol.zig");
+const icons = @import("icons.zig");
 
 pub const Config = struct {
     server: []const u8 = "",
@@ -26,6 +27,10 @@ pub const Config = struct {
     match_refresh_rate: bool = false,
     /// Seconds the video waits after such a switch, until the TV shows a picture.
     refresh_rate_wait: u32 = 3,
+    /// A font file for the icons. Empty: Lucide, built in.
+    icon_font: []const u8 = "",
+    /// Other glyphs for some icons, from `icon_font` or else from Lucide.
+    icons: []const icons.Choice = &.{},
 
     /// The subtitle languages for an audio track in `audio_language`.
     pub fn subtitlesFor(self: *const Config, audio_language: []const u8) []const []const u8 {
@@ -71,7 +76,9 @@ fn list(arena: std.mem.Allocator, v: []const u8, number: usize) ![]const []const
 fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
     var config: Config = .{};
     var rules: std.ArrayList(SubtitlesFor) = .empty;
-    var in_rules = false; // below `subtitles_for:`
+    var choices: std.ArrayList(icons.Choice) = .empty;
+    // The indented lines below `subtitles_for:` or `icons:`.
+    var section: enum { none, rules, icons } = .none;
     var lines = std.mem.splitScalar(u8, text, '\n');
     var number: usize = 0;
     while (lines.next()) |raw| {
@@ -86,11 +93,23 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
         const key = std.mem.trim(u8, line[0..colon], " \t");
         const v = value(line[colon + 1 ..]);
         const indented = raw[0] == ' ' or raw[0] == '\t';
-        if (in_rules and indented) {
+        if (section == .rules and indented) {
             try rules.append(arena, .{ .audio = key, .subtitles = try list(arena, v, number) });
             continue;
         }
-        in_rules = false;
+        if (section == .icons and indented) {
+            const icon = icons.byName(key) orelse {
+                std.log.warn("config line {d}: unknown icon '{s}'", .{ number, key });
+                continue;
+            };
+            if (v.len == 0) {
+                std.log.err("config line {d}: '{s}' needs a glyph name or a code point such as U+E13C", .{ number, key });
+                return error.InvalidConfig;
+            }
+            try choices.append(arena, .{ .icon = icon, .glyph = .parse(v) });
+            continue;
+        }
+        section = .none;
         if (std.mem.eql(u8, key, "server")) {
             config.server = std.mem.trimEnd(u8, v, "/");
         } else if (std.mem.eql(u8, key, "username")) {
@@ -102,7 +121,11 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
         } else if (std.mem.eql(u8, key, "subtitles")) {
             config.subtitles = try list(arena, v, number);
         } else if (std.mem.eql(u8, key, "subtitles_for")) {
-            in_rules = true;
+            section = .rules;
+        } else if (std.mem.eql(u8, key, "icons")) {
+            section = .icons;
+        } else if (std.mem.eql(u8, key, "icon_font")) {
+            config.icon_font = v;
         } else if (std.mem.eql(u8, key, "dim_after")) {
             const minutes = if (std.mem.eql(u8, v, "off") or std.mem.eql(u8, v, "never")) 0 else std.fmt.parseInt(u32, std.mem.trimEnd(u8, std.mem.trimEnd(u8, v, "min"), " "), 10) catch {
                 std.log.err("config line {d}: 'dim_after' takes minutes, e.g. 5, or off", .{number});
@@ -132,6 +155,7 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
         } else std.log.warn("config line {d}: unknown key", .{number});
     }
     config.subtitles_for = rules.items;
+    config.icons = choices.items;
     if (!std.mem.startsWith(u8, config.server, "http://") and !std.mem.startsWith(u8, config.server, "https://")) {
         std.log.err("config: 'server' must start with http:// or https://", .{});
         return error.InvalidConfig;
@@ -168,6 +192,11 @@ test parse {
         \\server_mac: aa:bb:cc:dd:ee:ff  # NAS
         \\refresh_rate: match
         \\refresh_rate_wait: 5 s
+        \\icon_font: /usr/share/fonts/symbols.ttf
+        \\icons:
+        \\  play: play_arrow
+        \\  search: U+E8B6
+        \\  nonsense: x
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
     try std.testing.expectEqualStrings("john-doe", config.username);
@@ -186,10 +215,17 @@ test parse {
     try std.testing.expect(config.tv_mac == null);
     try std.testing.expect(config.match_refresh_rate);
     try std.testing.expectEqual(5, config.refresh_rate_wait);
+    try std.testing.expectEqualStrings("/usr/share/fonts/symbols.ttf", config.icon_font);
+    try std.testing.expectEqual(2, config.icons.len);
+    try std.testing.expectEqual(.play, config.icons[0].icon);
+    try std.testing.expectEqualStrings("play_arrow", config.icons[0].glyph.name);
+    try std.testing.expectEqual(0xe8b6, config.icons[1].glyph.codepoint);
 
     const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
     try std.testing.expectEqualStrings("", quick.username);
     try std.testing.expectEqual(5, quick.dim_after);
+    try std.testing.expectEqualStrings("", quick.icon_font);
+    try std.testing.expectEqual(0, quick.icons.len);
     try std.testing.expect(!quick.match_refresh_rate);
     try std.testing.expect(!(try parse(arena.allocator(), "server: http://jf\nrefresh_rate: fixed\n")).match_refresh_rate);
     try std.testing.expectEqual(0, (try parse(arena.allocator(), "server: http://jf\ndim_after: off\n")).dim_after);
