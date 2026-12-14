@@ -662,10 +662,11 @@ pub const Browser = struct {
         const rows = self.home.?.rows;
         if (rows.len == 0) return;
         const row = &rows[self.row];
-        // At either end, jump to the other one.
+        // Up and down stop at the first and last row; within a row, either
+        // end jumps to the other one.
         switch (action) {
-            .up => self.row = if (self.row == 0) rows.len - 1 else self.row - 1,
-            .down => self.row = if (self.row == rows.len - 1) 0 else self.row + 1,
+            .up => self.row -|= 1,
+            .down => self.row = @min(self.row + 1, rows.len - 1),
             .left, .right => self.moveInRow(row, action == .right),
             .select => {
                 if (self.onButton(row.*)) return self.openSearch();
@@ -804,7 +805,10 @@ pub const Browser = struct {
         const loading = self.busy();
         const page = self.currentPage();
         const on_home = !loading and page == .home and self.home != null;
-        const top = if (on_home) 24 * s else pad;
+        // On the home page the gap at the top scrolls with the rows, so they
+        // go up to the edge of the screen.
+        const scrolled_gap: f32 = if (on_home and self.message.len == 0 and self.home.?.rows.len > 0) 24 else 0;
+        const top = if (on_home) 24 * s - scrolled_gap * s else pad;
 
         var root = ui.box(w, h, ui.none, 0);
         root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
@@ -835,7 +839,7 @@ pub const Browser = struct {
         } else if (page == .list) {
             self.layoutList(&self.levels.items[self.levels.items.len - 1], a, s, inner, h - pad - 64 * s - message_h);
         } else if (self.home) |home| {
-            self.layoutHome(home.rows, s, inner, inner + pad, h - top - message_h);
+            self.layoutHome(home.rows, s, inner, inner + pad, h - top - message_h, scrolled_gap);
         } else {
             var retry = line(inner, 40 * s);
             mouse.spot(&retry, .retry);
@@ -953,12 +957,14 @@ pub const Browser = struct {
 
     /// `inner` is the width without the margins, `edge` up to the right edge
     /// of the screen.
-    fn layoutHome(self: *Browser, rows: []jellyfin.Row, s: f32, inner: f32, edge: f32, height: f32) void {
+    /// `gap` is empty room above the first row that scrolls with them.
+    fn layoutHome(self: *Browser, rows: []jellyfin.Row, s: f32, inner: f32, edge: f32, height: f32, gap: f32) void {
         if (rows.len == 0) return ui.text("No videos", 24 * s, ui.grey);
         // Scroll only as far as needed to show the selected row completely.
-        self.scroll.update(rowTop(rows, firstRow(rows, self.row, height / s)), rowTop(rows, firstRow(rows, rows.len - 1, height / s)));
+        const room = height / s - gap;
+        self.scroll.update(rowTop(rows, firstRow(rows, self.row, room)), rowTop(rows, firstRow(rows, rows.len - 1, room)));
         var first: usize = 0;
-        var y = -self.scroll.position;
+        var y = gap - self.scroll.position;
         while (first < rows.len - 1 and y + rowHeight(rows[first]) <= 0) : (first += 1) y += rowHeight(rows[first]);
 
         var all = ui.box(edge, height, ui.none, 0);
