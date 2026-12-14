@@ -138,7 +138,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] In an app, the volume indicator (`--volume-overlay`) shows the same loudspeaker icons.
 - [ ] Optional: another `icon_font` in `/etc/clayfin/config.yml` changes the icons; nothing to add otherwise.
 
-## Forced subtitles (not yet committed)
+## Forced subtitles (b22ba44)
 
 - [ ] A film with forced subtitles in the audio language (e.g. German audio with German signs or foreign
       scenes) and `subtitles: [none]`: the forced ones show at the start, the subtitle menu marks them.
