@@ -234,7 +234,7 @@ fn released(pad: bool, code: u32) ?Action {
 
 /// Carries out an action. Returns true if the screen has to be redrawn.
 fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Action, running: *bool) !bool {
-    if (volume.handle(mpv, a)) {
+    if (volume.handle(browser.io, mpv, a)) {
         // While a video runs, its next frame shows the change.
         // An extra redraw would take time from that frame.
         return idle or paused;
@@ -510,8 +510,8 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
                     4 => subtitles.update(@ptrCast(@alignCast(data))),
                     5, 6 => {
                         if (e.reply_userdata == 5) {
-                            volume.level = @as(*f64, @ptrCast(@alignCast(data))).*;
-                        } else volume.muted = @as(*c_int, @ptrCast(@alignCast(data))).* != 0;
+                            volume.fromMpv(@as(*f64, @ptrCast(@alignCast(data))).*, null);
+                        } else volume.fromMpv(null, @as(*c_int, @ptrCast(@alignCast(data))).* != 0);
                         if (!paused and !idle) continue; // as for 1
                     },
                     else => {},
@@ -621,8 +621,8 @@ pub fn main(init: std.process.Init) !u8 {
     }
     try state.init(init.arena.allocator(), init.environ_map);
     hidden.load(init.io);
-    volume.restore(init.io, mpv);
-    defer volume.save(init.io);
+    volume.init(init.io, gpa, mpv);
+    defer volume.deinit(init.io);
     // Set last: anything else would open its own window.
     _ = c.mpv_set_option_string(mpv, "vo", "libmpv");
 
@@ -661,8 +661,10 @@ pub fn main(init: std.process.Init) !u8 {
     _ = c.mpv_observe_property(mpv, 2, "duration", c.MPV_FORMAT_DOUBLE);
     _ = c.mpv_observe_property(mpv, 3, "pause", c.MPV_FORMAT_FLAG);
     _ = c.mpv_observe_property(mpv, 4, "track-list", c.MPV_FORMAT_NODE);
-    _ = c.mpv_observe_property(mpv, 5, "volume", c.MPV_FORMAT_DOUBLE);
-    _ = c.mpv_observe_property(mpv, 6, "mute", c.MPV_FORMAT_FLAG);
+    if (!volume.system) {
+        _ = c.mpv_observe_property(mpv, 5, "volume", c.MPV_FORMAT_DOUBLE);
+        _ = c.mpv_observe_property(mpv, 6, "mute", c.MPV_FORMAT_FLAG);
+    }
 
     var client = try jellyfin.Client.init(init.io, gpa, init.arena.allocator(), login);
     defer client.deinit();

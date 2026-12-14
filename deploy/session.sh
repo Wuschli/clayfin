@@ -3,11 +3,13 @@
 # 10 and leaves the command in $CLAYFIN_LAUNCH, then the app gets the screen.
 # While it runs, the keys of the section `apps` in keys.yml (from --keys, like
 # Clayfin) work: `close` ends the app and starts Clayfin again, `quit` ends the
-# app and the session. Arguments go to Clayfin.
+# app and the session, `volume_up`, `volume_down` and `mute` change the volume
+# of the system, as Clayfin does. Arguments go to Clayfin.
 set -u
 
 CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/tv}
 HOLD_US=500000 # how long `hold` keys are held, as in Clayfin
+SINK=@DEFAULT_AUDIO_SINK@
 export CLAYFIN_LAUNCH="${XDG_RUNTIME_DIR:-/tmp}/clayfin-launch"
 QUIT="$CLAYFIN_LAUNCH.quit"
 # XKB option for the apps: Back becomes Escape, which goes back inside a TV
@@ -52,13 +54,16 @@ load_keys() {
     local section= line
     bind close "KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK"
     bind quit "KEY_POWER"
+    bind volume_up "KEY_VOLUMEUP"
+    bind volume_down "KEY_VOLUMEDOWN"
+    bind mute "KEY_MUTE"
     [[ -r $1 ]] || return 0
     while IFS= read -r line || [[ -n $line ]]; do
         line=${line%%#*}
         [[ $line =~ ^[^[:space:]] ]] && section=${line%%:*}
         [[ $section == apps && $line =~ ^[[:space:]]+([a-z_]+):[[:space:]]*\[?([^]]*) ]] || continue
         case ${BASH_REMATCH[1]} in
-        close | quit) bind "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" ;;
+        close | quit | volume_up | volume_down | mute) bind "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" ;;
         *) echo "session: $1: unknown app action ${BASH_REMATCH[1]}" >&2 ;;
         esac
     done <"$1"
@@ -78,6 +83,12 @@ act() {
         end_app "$2"
         ;;
     close) end_app "$2" ;;
+    volume_up | volume_down)
+        # In steps of 5 up to 100%, like Clayfin.
+        wpctl set-mute "$SINK" 0
+        wpctl set-volume -l 1 "$SINK" "5%$([[ $1 == volume_up ]] && echo + || echo -)"
+        ;;
+    mute) wpctl set-mute "$SINK" toggle ;;
     esac
 }
 
@@ -101,9 +112,11 @@ handle_keys() {
             continue
         fi
         ((status == 0)) || return 0
-        [[ $line =~ \((KEY_[A-Z0-9_]+)\),\ value\ ([01]) ]] || continue
+        [[ $line =~ \((KEY_[A-Z0-9_]+)\),\ value\ ([012]) ]] || continue
         key=${BASH_REMATCH[1]}
-        if [[ ${BASH_REMATCH[2]} == 1 ]]; then
+        if [[ ${BASH_REMATCH[2]} == 2 ]]; then # held down: only the volume repeats
+            [[ ${TAP[$key]:-} == volume_* && $key != "$pending" ]] && act "${TAP[$key]}" "$app"
+        elif [[ ${BASH_REMATCH[2]} == 1 ]]; then
             pending=
             if [[ -n ${HELD[$key]:-} ]]; then
                 pending=$key

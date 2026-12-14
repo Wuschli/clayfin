@@ -1,5 +1,8 @@
-//! Volume control with a small indicator in the top right corner. The volume is
-//! remembered in ~/.local/state/clayfin/volume.
+//! Volume control with a small indicator in the top right corner. It sets the
+//! volume of the system (PipeWire's default output, through `wpctl`), so apps
+//! started from Clayfin play at the same volume and the system keeps it. Without
+//! PipeWire it falls back to mpv's own volume, remembered in
+//! ~/.local/state/clayfin/volume.
 const std = @import("std");
 const c = @import("c");
 const ui = @import("ui.zig");
@@ -8,9 +11,13 @@ const Action = @import("keymap.zig").Action;
 
 const visible_ms = 1500;
 const file = "volume";
+const step = 5;
+const sink = "@DEFAULT_AUDIO_SINK@";
 
-pub var level: f64 = 100; // percent, as reported by mpv
+pub var level: f64 = 100; // percent
 pub var muted = false;
+/// Whether the system's volume is used, or mpv's.
+pub var system = false;
 var changed = false; // by the user, not saved yet
 /// When the indicator disappears, in SDL ticks. 0: not visible.
 pub var hide_at: u64 = 0;
@@ -19,9 +26,63 @@ var triangle_left: f32 = -1; // direction for the renderer's triangle
 var label: [8]u8 = undefined;
 var saved: ?f64 = null;
 
-/// Continues with the volume of the last run. Call after mpv's config file is
-/// loaded, so this wins over a `volume` in there.
-pub fn restore(io: std.Io, mpv: *c.mpv_handle) void {
+/// What the system should get: the level, and 0x100 for muted. The worker
+/// applies the latest one; key repeats may skip values in between.
+var wanted: std.atomic.Value(u16) = .init(0);
+var signal_buf: [1]u8 = undefined;
+var signal: std.Io.Queue(u8) = .init(&signal_buf);
+var worker: ?std.Io.Future(void) = null;
+
+/// Takes the system's volume, or else continues with mpv's volume of the last
+/// run. Call after mpv's config file is loaded, so this wins over a `volume`
+/// in there.
+pub fn init(io: std.Io, gpa: std.mem.Allocator, mpv: *c.mpv_handle) void {
+    if (readSystem(io, gpa)) |now| {
+        level = now.level;
+        muted = now.muted;
+        // The system does the work, mpv stays at full volume.
+        var full: f64 = 100;
+        _ = c.mpv_set_property(mpv, "volume", c.MPV_FORMAT_DOUBLE, &full);
+        wanted.raw = encode(level, muted);
+        worker = io.concurrent(work, .{ io, wanted.raw }) catch |err| {
+            std.log.warn("volume: {t}, using mpv's", .{err});
+            return restore(io, mpv);
+        };
+        system = true;
+        std.log.info("volume: system, {d:.0}%{s}", .{ level, if (muted) " (muted)" else "" });
+        migrate(io);
+    } else |err| {
+        std.log.warn("volume: no system volume ({t}), using mpv's", .{err});
+        restore(io, mpv);
+    }
+}
+
+/// Waits until the system has the last volume set. Call before quitting, so an
+/// app started next plays at that volume.
+pub fn deinit(io: std.Io) void {
+    if (worker) |*w| {
+        signal.close(io);
+        w.await(io);
+        worker = null;
+    }
+    save(io);
+}
+
+/// The volume Clayfin remembered before it used the system's: the system gets
+/// it once, so the sound is as loud as before.
+fn migrate(io: std.Io) void {
+    var buf: [32]u8 = undefined;
+    const content = state.read(io, file, &buf) orelse return;
+    if (parse(content)) |value| {
+        level = value;
+        changed = true;
+        apply(io);
+        std.log.info("volume: took over {d:.0}% from {s}", .{ value, file });
+    }
+    state.remove(io, file);
+}
+
+fn restore(io: std.Io, mpv: *c.mpv_handle) void {
     var buf: [32]u8 = undefined;
     const content = state.read(io, file, &buf) orelse return;
     const value = parse(content) orelse {
@@ -38,9 +99,10 @@ fn parse(content: []const u8) ?f64 {
     return if (value >= 0 and value <= 100) value else null;
 }
 
-/// Writes the volume if it was changed with the keys. Muting is not remembered.
+/// Writes mpv's volume if it was changed with the keys. Muting is not remembered.
+/// The system keeps its volume itself.
 pub fn save(io: std.Io) void {
-    if (!changed or saved == level) return;
+    if (system or !changed or saved == level) return;
     changed = false;
     var buf: [32]u8 = undefined;
     const data = std.fmt.bufPrint(&buf, "{d:.0}\n", .{level}) catch return;
@@ -48,22 +110,114 @@ pub fn save(io: std.Io) void {
 }
 
 /// Takes care of the volume keys. Returns false for all others.
-pub fn handle(mpv: *c.mpv_handle, action: Action) bool {
+pub fn handle(io: std.Io, mpv: *c.mpv_handle, action: Action) bool {
     switch (action) {
         .volume_up, .volume_down => {
-            run(mpv, &.{ "set", "mute", "no", null });
-            run(mpv, &.{ "add", "volume", if (action == .volume_up) "5" else "-5", null });
             changed = true;
+            if (system) {
+                const delta: f64 = if (action == .volume_up) step else -step;
+                level = std.math.clamp(@round(level + delta), 0, 100);
+                muted = false;
+                apply(io);
+            } else {
+                run(mpv, &.{ "set", "mute", "no", null });
+                run(mpv, &.{ "add", "volume", if (action == .volume_up) "5" else "-5", null });
+            }
         },
-        .mute => run(mpv, &.{ "cycle", "mute", null }),
+        .mute => if (system) {
+            muted = !muted;
+            apply(io);
+        } else run(mpv, &.{ "cycle", "mute", null }),
         else => return false,
     }
     hide_at = c.SDL_GetTicks() + visible_ms;
     return true;
 }
 
+/// mpv's volume, while it is the one used.
+pub fn fromMpv(volume: ?f64, mute: ?bool) void {
+    if (system) return;
+    if (volume) |v| level = v;
+    if (mute) |m| muted = m;
+}
+
 fn run(mpv: *c.mpv_handle, args: []const [*c]const u8) void {
     _ = c.mpv_command_async(mpv, 0, @constCast(args.ptr));
+}
+
+fn encode(value: f64, mute: bool) u16 {
+    return @as(u16, @intFromFloat(std.math.clamp(@round(value), 0, 100))) | @as(u16, @intFromBool(mute)) << 8;
+}
+
+/// Hands the current level to the worker.
+fn apply(io: std.Io) void {
+    wanted.store(encode(level, muted), .release);
+    // Full: the worker has not woken up yet and will see the new value anyway.
+    _ = signal.put(io, &.{0}, 0) catch {};
+}
+
+/// Runs `wpctl` for every change, until `deinit`.
+fn work(io: std.Io, start: u16) void {
+    var current = start;
+    while (true) {
+        const closed = if (signal.getOneUncancelable(io)) |_| false else |_| true;
+        const next = wanted.load(.acquire);
+        if (next != current) {
+            setSystem(io, current, next);
+            current = next;
+        }
+        if (closed) return;
+    }
+}
+
+fn setSystem(io: std.Io, old: u16, new: u16) void {
+    var buf: [16]u8 = undefined;
+    if (old & 0xff != new & 0xff) {
+        const value = std.fmt.bufPrint(&buf, "{d:.2}", .{@as(f64, @floatFromInt(new & 0xff)) / 100}) catch unreachable;
+        wpctl(io, &.{ "wpctl", "set-volume", sink, value });
+    }
+    if (old >> 8 != new >> 8) wpctl(io, &.{ "wpctl", "set-mute", sink, if (new >> 8 != 0) "1" else "0" });
+}
+
+fn wpctl(io: std.Io, argv: []const []const u8) void {
+    var child = std.process.spawn(io, .{ .argv = argv, .stdin = .ignore, .stdout = .ignore }) catch |err| {
+        std.log.warn("volume: wpctl: {t}", .{err});
+        return;
+    };
+    const term = child.wait(io) catch |err| {
+        std.log.warn("volume: wpctl: {t}", .{err});
+        return;
+    };
+    if (term != .exited or term.exited != 0) std.log.warn("volume: {s} failed", .{argv[1]});
+}
+
+const System = struct { level: f64, muted: bool };
+
+fn readSystem(io: std.Io, gpa: std.mem.Allocator) !System {
+    const result = try std.process.run(gpa, io, .{
+        .argv = &.{ "wpctl", "get-volume", sink },
+        .stdout_limit = .limited(256),
+        .stderr_limit = .limited(1024),
+    });
+    defer gpa.free(result.stdout);
+    defer gpa.free(result.stderr);
+    if (result.term != .exited or result.term.exited != 0) {
+        const message = std.mem.trim(u8, result.stderr, " \t\r\n");
+        if (message.len > 0) std.log.warn("wpctl: {s}", .{message});
+        return error.WpctlFailed;
+    }
+    return parseSystem(result.stdout) orelse error.UnknownAnswer;
+}
+
+/// `Volume: 0.40`, with ` [MUTED]` if muted.
+fn parseSystem(out: []const u8) ?System {
+    const line = std.mem.trim(u8, out, " \t\r\n");
+    if (!std.mem.startsWith(u8, line, "Volume: ")) return null;
+    var words = std.mem.tokenizeScalar(u8, line["Volume: ".len..], ' ');
+    const value = std.fmt.parseFloat(f64, words.next() orelse return null) catch return null;
+    if (!(value >= 0)) return null;
+    const rest = words.rest();
+    return .{ .level = @min(@round(value * 100), 100), .muted = std.mem.indexOf(u8, rest, "[MUTED]") != null };
 }
 
 /// Returns true once when the indicator has to go.
@@ -109,6 +263,19 @@ pub fn layout(width: f32, s: f32) void {
     ui.text(if (muted) "Off" else std.fmt.bufPrint(&label, "{d:.0}", .{level}) catch "", 14 * s, color);
     ui.close();
     ui.close();
+}
+
+test parseSystem {
+    try std.testing.expectEqual(System{ .level = 40, .muted = false }, parseSystem("Volume: 0.40\n").?);
+    try std.testing.expectEqual(System{ .level = 7, .muted = true }, parseSystem("Volume: 0.07 [MUTED]\n").?);
+    try std.testing.expectEqual(System{ .level = 100, .muted = false }, parseSystem("Volume: 1.50").?);
+    try std.testing.expectEqual(null, parseSystem("Could not connect"));
+    try std.testing.expectEqual(null, parseSystem("Volume: nan"));
+}
+
+test encode {
+    try std.testing.expectEqual(0x141, encode(65, true));
+    try std.testing.expectEqual(0, encode(-3, false));
 }
 
 test parse {

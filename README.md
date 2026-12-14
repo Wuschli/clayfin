@@ -62,8 +62,10 @@ episodes also get a button for the next episode, which is focused; it marks the 
 While the controls are hidden, select presses the focused button; with the controls, Up from the progress bar
 reaches them and Left/Right choose between two. This needs a plugin on the server that finds these parts,
 such as Intro Skipper (Jellyfin 10.10 or newer).
-The volume keys change the volume of Clayfin (not of the TV).
-It is remembered in `~/.local/state/clayfin/volume` and wins over a `volume` in `mpv.conf`.
+The volume keys change the volume of the system: PipeWire's default output, through `wpctl` (from WirePlumber),
+in steps of 5 up to 100%. PipeWire remembers it, and apps play at the same volume. mpv itself stays at 100.
+Without PipeWire, Clayfin changes mpv's volume instead and remembers it in `~/.local/state/clayfin/volume`;
+with PipeWire, a volume found there is handed to the system once and the file deleted.
 I (or `--stats`) shows frame rate statistics and logs them every second.
 The CC button opens the subtitle menu. Every video starts without subtitles.
 Stopping or the end of the video leads back to where you were. F fullscreen, Q quit.
@@ -76,7 +78,8 @@ in a row of their own on the start page, after Next Up. A picture for the tile i
 Clayfin cannot hand over the screen itself, so it quits for them: `deploy/session.sh` runs Clayfin,
 starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. While it runs, the
 section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
-Escape or Back ends the app, Power ends the app and the session. In the app, Back becomes Escape (`deploy/xkb`), so a browser goes back in its web app, not in
+Escape or Back ends the app, Power ends the app and the session, and the volume keys change the system's
+volume as in Clayfin. In the app, Back becomes Escape (`deploy/xkb`), so a browser goes back in its web app, not in
 its history.
 Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.
 On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose apps open as windows.

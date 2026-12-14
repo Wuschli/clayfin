@@ -35,6 +35,15 @@ pub fn write(io: std.Io, name: []const u8, data: []const u8) bool {
     return true;
 }
 
+/// Deletes the file, if there is one.
+pub fn remove(io: std.Io, name: []const u8) void {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ directory orelse return, name }) catch return;
+    std.Io.Dir.cwd().deleteFile(io, path) catch |err| {
+        if (err != error.FileNotFound) std.log.warn("{s}: {t}", .{ path, err });
+    };
+}
+
 fn tryWrite(io: std.Io, dir: []const u8, name: []const u8, data: []const u8) !void {
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(io, dir);
