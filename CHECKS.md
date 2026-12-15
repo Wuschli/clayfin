@@ -4,6 +4,16 @@ Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off 
 there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 12:45: checkout at
 9283807, built at 12:13 (caef124), installed at 12:41.
 
+## Controls during a video (f9378d0, 89342c3, 4030b58)
+
+- [ ] With the controls hidden, the remote's play/pause key pauses and shows them with play/pause focused;
+      OK continues. With the controls visible the focus stays where it is.
+- [ ] With the controls hidden, Up and Down show them with play/pause focused (near the end: "Next episode").
+- [ ] Play/pause sits in the middle, the chapter buttons beside it, audio and subtitles further right, all
+      smaller than play/pause; the row's gap to the bottom looks right on the TV (overscan).
+- [ ] A film without chapters: previous goes to the start, next to the end, and the film counts as watched.
+- [ ] With the mouse: an arrow left of the title shows after moving it, and a click stops the video.
+
 ## Surround sound (README, d408ed4)
 
 - [ ] Only for passthrough: `install.sh` keeps `/etc/clayfin/mpv.conf`, so the new line from the repo's
