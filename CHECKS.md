@@ -1,8 +1,8 @@
 # Open checks on the TV
 
 Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off once it was seen working
-there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 11:40: checkout at
-dced75c, built at 11:23 (040fd13), installed at 11:35.
+there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 12:05: checkout at
+d60cc97, built and installed at 11:59.
 
 ## Nothing left after a stop (c1b2d57)
 
@@ -13,17 +13,17 @@ dced75c, built at 11:23 (040fd13), installed at 11:35.
       `loginctl list-sessions` has no session of `tv` left behind (except the `manager` one).
 - [x] A stop is no failure any more (dced75c): `Deactivated successfully` after `Stopping` (seen 2026-12-15,
       11:35:41); quitting with Power too, the session of `tv` was removed and the picture went off.
-- [ ] The next YouTube start is still logged in (Chrome could save its cookies before cage ended).
+- [x] The next YouTube start is still logged in (Chrome could save its cookies before cage ended).
 - [ ] During a video, `sudo systemctl stop clayfin`: the position is kept in Jellyfin, as before.
 
 ## Volume (52bbcae, abf0608)
 
-- [ ] The remote's volume keys arrive (on `event6`, see `evtest`) and change the volume in Clayfin.
+- [x] The remote's volume keys arrive (on `event6`, see `evtest`) and change the volume in Clayfin.
 - [ ] PipeWire's default output is the HDMI output that mpv uses, so the keys change what is heard.
 - [ ] An app starts at the volume last set in Clayfin, and Clayfin at the one last set in an app.
-- [ ] In an app, the volume keys show Clayfin's indicator in the top right corner for 1.5 s (not in the top
+- [x] In an app, the volume keys show Clayfin's indicator in the top right corner for 1.5 s (not in the top
       left: cage 0.2 places such windows there, the overlay works around it).
-- [ ] YouTube still reacts to the arrows and OK after the indicator was shown (the overlay must not take
+- [x] YouTube still reacts to the arrows and OK after the indicator was shown (the overlay must not take
       the keyboard).
 - [ ] The first volume key in an app shows the indicator without a long delay (Xwayland starts then).
 
@@ -31,15 +31,13 @@ dced75c, built at 11:23 (040fd13), installed at 11:35.
 
 - [x] `install.sh` set up `/dev/uinput` for the proxy: `root:input`, mode 0660, module `uinput` loaded,
       `70-clayfin-uinput.rules` and `modules-load.d/clayfin.conf` in place (seen 2026-12-14, 15:30).
-      No app was started since the install, so the items below are untested there.
-- [ ] OK selects in YouTube (`KEY_SELECT` → `KEY_ENTER` through `tv --key-proxy`).
-- [ ] Back goes back inside YouTube (→ Escape), not in Chrome's history.
-      On 2026-12-15 a short press ended YouTube about every second time (`session: close (KEY_BACK held)`):
-      the key proxy opened and closed all other input devices every 2 s, 0.5 s in which the release of Back
-      waited. Fixed in f953f84, needs a build. Check: in YouTube, Back ten times briefly in a video, YouTube
-      stays; `journalctl _UID=1001 -o short-precise | grep "KEY_BACK"` shows each `up` a few ms after `down`.
-- [ ] A long press of Back (`KEY_HOMEPAGE`) ends the app and Clayfin comes back.
-- [ ] Power ends the app and the session.
+- [x] OK selects in YouTube (`KEY_SELECT` → `KEY_ENTER` through `tv --key-proxy`) (seen 2026-12-15).
+- [x] Back goes back inside YouTube (→ Escape), not in Chrome's history. A short press ended YouTube about
+      every second time until f953f84; since then six presses in a video, each `up` 6–12 ms after `down`,
+      YouTube stayed (seen 2026-12-15, 11:59).
+- [x] A long press of Back (`KEY_HOMEPAGE`) ends the app and Clayfin comes back.
+- [x] Power ends the app and the session: `session: quit (KEY_POWER)`, then the service `Deactivated
+      successfully` (seen 2026-12-15, 12:01).
 - [ ] After a remote that slept wakes up, its keys still reach the app (the proxy takes it over again).
 
 ## Mouse per app (3b59464)
