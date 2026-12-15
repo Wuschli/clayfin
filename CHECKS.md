@@ -19,8 +19,8 @@ d60cc97, built and installed at 11:59.
 ## Volume (52bbcae, abf0608)
 
 - [x] The remote's volume keys arrive (on `event6`, see `evtest`) and change the volume in Clayfin.
-- [ ] PipeWire's default output is the HDMI output that mpv uses, so the keys change what is heard.
-- [ ] An app starts at the volume last set in Clayfin, and Clayfin at the one last set in an app.
+- [x] PipeWire's default output is the HDMI output that mpv uses, so the keys change what is heard.
+- [x] An app starts at the volume last set in Clayfin, and Clayfin at the one last set in an app.
 - [x] In an app, the volume keys show Clayfin's indicator in the top right corner for 1.5 s (not in the top
       left: cage 0.2 places such windows there, the overlay works around it).
 - [x] YouTube still reacts to the arrows and OK after the indicator was shown (the overlay must not take
@@ -31,11 +31,8 @@ d60cc97, built and installed at 11:59.
 
 ## Mouse per app (3b59464)
 
-- [ ] The tilt wheel of the wireless mouse scrolls nothing in YouTube (c87e520, needs a build):
-      `journalctl _UID=1001` shows `key-proxy: event2 (event2) (pointer, no mouse)`, the receiver's media
-      keys still work (volume keys show the indicator). Before, its Consumer Control device (`event2`, only
-      `REL_HWHEEL`) was not taken. Cursor, air mouse, wireless mouse and the remote's keys were fine (2026-12-15).
 - [ ] `mouse: on` for an app gives it mouse and cursor.
+      Cursor, air mouse, wireless mouse and the remote's keys with the mice taken were fine (2026-12-15).
 
 ## Not yet on media-pc
 
@@ -136,3 +133,10 @@ d60cc97, built and installed at 11:59.
       scenes) and `subtitles: [none]`: the forced ones show at the start, the subtitle menu marks them.
 - [ ] The same film with full subtitles in the list: the full ones show, not the forced ones.
 - [ ] Optional: `forced_subtitles: off` in `/etc/clayfin/config.yml` starts it without subtitles.
+
+## Later, not urgent
+
+- [ ] The tilt wheel of the wireless mouse scrolls nothing in YouTube (c87e520, installed on media-pc):
+      `journalctl _UID=1001` shows `key-proxy: event2 (event2) (pointer, no mouse)`, the receiver's media
+      keys still work. Before, its Consumer Control device (`event2`, only `REL_HWHEEL`) was not taken.
+      Not urgent: the receiver is only still plugged in on media-pc, its mouse is not used there.
