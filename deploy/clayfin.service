@@ -30,5 +30,7 @@ ExecStopPost=-+/usr/bin/systemd-run --quiet --collect --on-active=2 --timer-prop
 # SIGTERM quits cleanly and still reports the position to Jellyfin; an app
 # gets up to 5 s, and its display server another 5 (session.sh).
 TimeoutStopSec=15
+# session.sh ends with 143 after it stopped everything on SIGTERM.
+SuccessExitStatus=143
 Restart=on-failure
 RestartSec=3
