@@ -1,0 +1,55 @@
+# Clayfin's settings. Copy this file to config.yml (next to the program, or
+# /etc/clayfin/config.yml on the TV) and set `server`; everything else is
+# optional and shows its default or an example. More in docs/config.md.
+
+# The Jellyfin server, as this box reaches it.
+server: http://192.168.1.10:8096
+
+# The server's address for a phone that scans the sign-in QR code, if it is
+# not the same as `server` (e.g. a LAN address the phone does not reach).
+#external_url: https://jellyfin.example.org
+
+# Which profile starts: ask ("Who is watching?" with more than one profile,
+# the default), last (the one used last), or a Jellyfin user name.
+#profile: ask
+
+# Instead of profiles and Quick Connect: a fixed login. The password is plain
+# text, so keep this file readable only by Clayfin's user (chmod 600).
+#username: alice
+#password: "secret"
+
+# Preferred languages, first match wins. `none` means no subtitles.
+#audio: [de, en]
+#subtitles: [none]
+# Replaces `subtitles` for audio in these languages:
+#subtitles_for:
+#  ja: [en]
+# Subtitles that only translate foreign parts (signs, a scene in another
+# language), shown when no full subtitles were chosen. Default: on.
+#forced_subtitles: on
+
+# Minutes without a key until a paused video or the start page dims
+# (against burn-in), or off.
+#dim_after: 5
+
+# Seconds before the end when "Next episode" shows, for videos without marked
+# credits, or off.
+#next_episode_before: 30
+
+# Wake-on-LAN: the server, if it does not answer (Clayfin waits up to 3 min),
+# and the TV, when Clayfin starts.
+#server_mac: aa:bb:cc:dd:ee:ff
+#tv_mac: 11:22:33:44:55:66
+
+# Only with --drm: `match` switches the display to the video's frame rate
+# (24p films without judder); `fixed` keeps the mode.
+#refresh_rate: fixed
+# Seconds a video waits after a switch, until the TV shows a picture.
+#refresh_rate_wait: 3
+
+# Icons: built-in Lucide by default. Another font, and glyphs by name, code
+# point or character:
+#icon_font: /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+#icons:
+#  play: U+25B6
+#  back: ←

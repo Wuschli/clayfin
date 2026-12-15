@@ -1,6 +1,6 @@
 # Configuration
 
-`config.yml`; everything but `server` is optional:
+`config.yml`; everything but `server` is optional. `config.example.yml` has all of them, commented out:
 
     server: http://192.168.1.10:8096
     external_url: https://jellyfin.example.org   # address for the phone (QR code), if not server

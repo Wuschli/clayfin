@@ -140,7 +140,7 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 
 ## What normal users need
 
-- [ ] **A README that starts for them.** Today it is a reference for someone who knows the project. Order:
+- [x] **A README that starts for them.** Today it is a reference for someone who knows the project. Order:
   1. One sentence what it is, two or three screenshots (start page, player with controls, "Who is watching?")
      and a short video or GIF. The test shim already saves frames.
   2. Features in a short list.
@@ -150,21 +150,30 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
   5. Then the reference that is there now (keys, profiles, apps, surround sound, ...).
   6. Troubleshooting: black screen, no sound, wrong audio device, remote not working, where the logs are
      (`journalctl _UID=<uid of tv>`), how to start it by hand for testing.
-- [ ] **Example config files**: `config.example.yml` with every setting commented, next to `keys.yml` and
+  Done: screenshots (start page, player, "Who is watching?") in `docs/screenshots`, made with the Blender
+  open movies on the test server; features, status and hardware, quick start, documentation links,
+  security; troubleshooting in `docs/troubleshooting.md`. Open: a short video or GIF.
+- [x] **Example config files**: `config.example.yml` with every setting commented, next to `keys.yml` and
   `mpv.conf`, which are already examples.
-- [ ] **Trying it on the desktop** without a TV: `run.sh` exists, but needs the patched libmpv. A short
+  Done: `config.example.yml`; setup step 4 copies it.
+- [x] **Trying it on the desktop** without a TV: `run.sh` exists, but needs the patched libmpv. A short
   "try it in a window" section lowers the bar a lot.
+  Done: the README's quick start ends with `./run.sh`. The patched libmpv is still needed; only a prebuilt
+  release (below) would remove that.
 - [ ] **Releases**: version numbers (tags, `--version`), a `CHANGELOG.md`, and on GitHub Releases ideally a
   prebuilt tarball for Debian 13 / x86_64 with the libraries from `mpv-next/lib` (what `install.sh` already
   copies). That saves users the hour of building mpv. Later perhaps a `.deb`.
 - [x] **Updates**: how to update (what `install.sh` keeps in `/etc/clayfin`, and that new keys in
   `keys.yml` must be added by hand). The release notes should name such keys.
-- [ ] **Supported Jellyfin versions**: tested with 10.11; say so.
-- [ ] **Security notes**: where logins are kept (`~/.local/state/clayfin/profiles`, readable only by the
+- [x] **Supported Jellyfin versions**: tested with 10.11; say so.
+- [x] **Security notes**: where logins are kept (`~/.local/state/clayfin/profiles`, readable only by the
   user), that `http://` sends them unencrypted in the LAN, that other Jellyfin devices can control the TV.
-- [ ] **Remotes**: which remotes and key codes are known to work (the README's `keys.yml` part), and how to
+- [x] **Remotes**: which remotes and key codes are known to work (the README's `keys.yml` part), and how to
   find the codes of an unknown one (`evtest`).
-- [ ] **Languages**: the interface is English only; say so, and whether translations are welcome.
+  Done: the README names the GREVA remote with keyboard and mouse; finding the codes is in
+  `docs/troubleshooting.md`.
+- [x] **Languages**: the interface is English only; say so, and whether translations are welcome.
+  Done: English only, not needed by the owner, well-made contributions welcome.
 
 ## GitHub itself
 

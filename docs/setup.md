@@ -39,7 +39,8 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
 
    `zig build test` runs the unit tests.
 
-4. Put the address of the Jellyfin server into `config.yml` (all settings: [config.md](config.md)):
+4. Copy `config.example.yml` to `config.yml` and put the address of the Jellyfin server into it (all
+   settings: [config.md](config.md)):
 
        server: http://192.168.1.10:8096
 
