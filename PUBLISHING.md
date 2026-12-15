@@ -87,6 +87,11 @@ even after they are removed. Options:
    GitHub's noreply address (`--mailmap`). Keeps the story of the project. Recommended.
 3. **Start fresh** with one "Initial public release" commit. Cleanest, but the history is gone.
 
+Done: rewritten in place with `git filter-repo` (author e-mail; example names, `media-pc` and the placeholder
+IP were already replaced). `CHECKS.md`, `TODO.md`, `XBOX.md` and `build_and_deploy.sh` stay in the history:
+all their versions were checked on 2026-12-15 and hold no e-mail address, real IP or MAC, password, token,
+personal path or device serial; only placeholders and the hardware the README names anyway.
+
 With 2 or 3: push into a new GitHub repository, not over the existing one on the own git host; media-pc's checkout
 then needs a fresh clone (or `git fetch && git reset --hard origin/main`), since the commits change.
 If the e-mail is to stay private, also set `user.email` to the noreply address for future commits.
@@ -189,7 +194,7 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 
 ## Order
 
-1. Decide what happens to the history (name and license are decided).
+1. Decide what happens to the history (name and license are decided). Done: rewritten, see above.
 2. Remove and change the personal files, rename `tv`, fix the installation (user, HDMI script, uninstall).
 3. Test a fresh clone and a build on a clean Debian 13 (VM or container), following only the README.
    Done for the build (container, 2026-12-15): `docs/setup.md` steps 1 to 3 work after adding the X11
