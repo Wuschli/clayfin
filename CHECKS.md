@@ -47,6 +47,12 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       the service it starts without a code (`/home/tv/.local/state/clayfin/token` exists, mode 600). The
       code is also in `journalctl _UID=1001`. Optional: with the login kept in the config, nothing changes.
 
+- [ ] QR code for Quick Connect: on the Quick Connect page (e.g. "Who is watching?" → add a profile), the
+      phone's camera reads the QR code from the sofa, the browser opens the server's Quick Connect page with
+      the code filled in (signing in first if needed), and "Authorize" opens Clayfin's start page. Away from
+      the LAN, or if `server:` is a name the phone does not know, it needs `external_url:` in
+      `/etc/clayfin/config.yml`.
+
 - [ ] Default audio and subtitle tracks by language (2d20fda): `git pull`, build, install, then a video
       with several audio tracks starts in the first language of `audio:` in `config.yml`.
 

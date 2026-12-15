@@ -4,6 +4,7 @@ const std = @import("std");
 const c = @import("c");
 const jellyfin = @import("jellyfin.zig");
 const apps = @import("apps.zig");
+const qr = @import("qr.zig");
 
 pub const Image = struct {
     texture: c.GLuint = 0,
@@ -143,18 +144,47 @@ pub const Images = struct {
     }
 
     fn upload(image: *Image, surface: *c.SDL_Surface) void {
-        c.glGenTextures(1, &image.texture);
-        c.glActiveTexture(c.GL_TEXTURE0);
-        c.glBindTexture(c.GL_TEXTURE_2D, image.texture);
-        c.glBindBuffer(c.GL_PIXEL_UNPACK_BUFFER, 0);
-        c.glPixelStorei(c.GL_UNPACK_ROW_LENGTH, @divExact(surface.pitch, 4));
-        c.glTexImage2D(c.GL_TEXTURE_2D, 0, c.GL_RGBA8, surface.w, surface.h, 0, c.GL_RGBA, c.GL_UNSIGNED_BYTE, surface.pixels);
-        c.glPixelStorei(c.GL_UNPACK_ROW_LENGTH, 0); // mpv expects the GL defaults
-        for ([_]c.GLenum{ c.GL_TEXTURE_MIN_FILTER, c.GL_TEXTURE_MAG_FILTER }) |p| c.glTexParameteri(c.GL_TEXTURE_2D, p, c.GL_LINEAR);
-        for ([_]c.GLenum{ c.GL_TEXTURE_WRAP_S, c.GL_TEXTURE_WRAP_T }) |p| c.glTexParameteri(c.GL_TEXTURE_2D, p, c.GL_CLAMP_TO_EDGE);
-        c.glBindTexture(c.GL_TEXTURE_2D, 0);
-        image.w = @floatFromInt(surface.w);
-        image.h = @floatFromInt(surface.h);
-        image.state = .ready;
+        uploadPixels(image, surface.w, surface.h, @divExact(surface.pitch, 4), surface.pixels, c.GL_LINEAR);
     }
 };
+
+fn uploadPixels(image: *Image, w: c_int, h: c_int, row_length: c_int, pixels: ?*const anyopaque, filter: c.GLint) void {
+    c.glGenTextures(1, &image.texture);
+    c.glActiveTexture(c.GL_TEXTURE0);
+    c.glBindTexture(c.GL_TEXTURE_2D, image.texture);
+    c.glBindBuffer(c.GL_PIXEL_UNPACK_BUFFER, 0);
+    c.glPixelStorei(c.GL_UNPACK_ROW_LENGTH, row_length);
+    c.glTexImage2D(c.GL_TEXTURE_2D, 0, c.GL_RGBA8, w, h, 0, c.GL_RGBA, c.GL_UNSIGNED_BYTE, pixels);
+    c.glPixelStorei(c.GL_UNPACK_ROW_LENGTH, 0); // mpv expects the GL defaults
+    for ([_]c.GLenum{ c.GL_TEXTURE_MIN_FILTER, c.GL_TEXTURE_MAG_FILTER }) |p| c.glTexParameteri(c.GL_TEXTURE_2D, p, filter);
+    for ([_]c.GLenum{ c.GL_TEXTURE_WRAP_S, c.GL_TEXTURE_WRAP_T }) |p| c.glTexParameteri(c.GL_TEXTURE_2D, p, c.GL_CLAMP_TO_EDGE);
+    c.glBindTexture(c.GL_TEXTURE_2D, 0);
+    image.w = @floatFromInt(w);
+    image.h = @floatFromInt(h);
+    image.state = .ready;
+}
+
+/// Modules of white space around a QR code, as the standard asks.
+pub const qr_quiet = 4;
+
+/// Makes `image` show the QR code for `text`, one texel per module, with the
+/// quiet zone; it stays sharp when scaled. Replaces what it showed.
+pub fn setQr(image: *Image, text: []const u8) error{TooLong}!void {
+    const code = try qr.encode(text);
+    dropTexture(image);
+    const n = @as(usize, code.size) + 2 * qr_quiet;
+    var pixels: [(qr.max_size + 2 * qr_quiet) * (qr.max_size + 2 * qr_quiet)][4]u8 = undefined;
+    for (0..n) |y| for (0..n) |x| {
+        const inside = x >= qr_quiet and y >= qr_quiet and x < n - qr_quiet and y < n - qr_quiet;
+        const dark = inside and code.get(x - qr_quiet, y - qr_quiet);
+        const v: u8 = if (dark) 0 else 255;
+        pixels[y * n + x] = .{ v, v, v, 255 };
+    };
+    uploadPixels(image, @intCast(n), @intCast(n), 0, &pixels, c.GL_NEAREST);
+}
+
+/// Frees what `setQr` made.
+pub fn dropTexture(image: *Image) void {
+    if (image.texture != 0) c.glDeleteTextures(1, &image.texture);
+    image.* = .{};
+}

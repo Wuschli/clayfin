@@ -9,6 +9,12 @@ Clayfin then shows a Quick Connect code; enter it in another Jellyfin app where 
 (Settings → Quick Connect). That user becomes a profile of this box. Quick Connect must be on in the server's
 dashboard (General).
 
+Next to the code is a QR code: the phone's camera opens Jellyfin's Quick Connect page in the browser with the
+code filled in (after signing in, if needed), and only "Authorize" is left. It leads to `server:`; if the
+phone reaches the server under another address (`server:` is a LAN address or a name only the box knows):
+
+    external_url: https://jellyfin.example.org
+
 Several users can each add their profile: the picture at the right end of "My Media" (behind the search
 button) opens "Who is watching?", with a card for each profile and one to add another with Quick Connect.
 Select switches to a profile, the menu key (or the right mouse button) removes one from this box. Each

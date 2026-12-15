@@ -16,7 +16,9 @@ const textWidth = @import("text.zig").drawnWidth;
 const pause = @import("pause.zig");
 const clock = @import("clock.zig");
 const jellyfin = @import("jellyfin.zig");
-const Images = @import("images.zig").Images;
+const images = @import("images.zig");
+const Images = images.Images;
+const Image = images.Image;
 const mouse = @import("mouse.zig");
 const apps = @import("apps.zig");
 const Scroll = @import("scroll.zig").Scroll;
@@ -243,6 +245,8 @@ pub const Browser = struct {
     launch: ?usize = null,
     /// Shows its code instead of a page, until it logged in.
     quick: ?QuickConnect = null,
+    /// Leads the phone to Jellyfin's Quick Connect page, with the code.
+    qr: Image = .{},
     /// "Who is watching?", instead of everything else.
     picker: ?Picker = null,
     /// Another profile is in use since the last `takeSwitched`.
@@ -252,6 +256,7 @@ pub const Browser = struct {
         self.cancel();
         self.closeMenu();
         if (self.quick) |*quick| quick.deinit();
+        images.dropTexture(&self.qr);
         if (self.picker) |*picker| picker.deinit();
         if (self.mark.task) |*task| {
             const patience: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } };
@@ -409,7 +414,9 @@ pub const Browser = struct {
     fn pollQuick(self: *Browser) bool {
         const quick = &(self.quick orelse return false);
         var changed = false;
-        const result = quick.poll(&changed) orelse return changed;
+        const polled = quick.poll(&changed);
+        if (changed) self.makeQr(quick.code());
+        const result = polled orelse return changed;
         self.quick = null;
         result catch |err| {
             self.fail(err);
@@ -981,6 +988,21 @@ pub const Browser = struct {
         return true;
     }
 
+    /// The server as the phone reaches it.
+    fn phoneAddress(self: *const Browser) []const u8 {
+        const config = self.client.config;
+        return if (config.external_url.len > 0) config.external_url else config.server;
+    }
+
+    fn makeQr(self: *Browser, code: []const u8) void {
+        images.dropTexture(&self.qr);
+        if (code.len == 0) return;
+        var buf: [512]u8 = undefined;
+        // The web app fills in the code, also after signing in first.
+        const url = std.fmt.bufPrint(&buf, "{s}/web/#/quickconnect?code={s}", .{ self.phoneAddress(), code }) catch "";
+        images.setQr(&self.qr, url) catch std.log.warn("quick connect: the address is too long for a QR code", .{});
+    }
+
     fn act(self: *Browser, action: Action) void {
         if (self.picker) |*picker| return self.picked(picker.handle(action));
         if (self.quick != null) {
@@ -1219,7 +1241,7 @@ pub const Browser = struct {
         } else if (self.home) |home| {
             self.layoutHome(home.rows, s, inner, inner + pad, h - top - message_h, scrolled_gap);
         } else if (self.quick) |*quick| {
-            self.layoutQuick(quick.code(), s, inner);
+            self.layoutQuick(quick.code(), s, inner, h - top - 64 * s - message_h);
         } else {
             var retry = line(inner, 40 * s);
             mouse.spot(&retry, .retry);
@@ -1246,14 +1268,44 @@ pub const Browser = struct {
         picker.layout(self.images, a, inner, @max(h - pad - back_h, 1), w, h, s);
     }
 
-    fn layoutQuick(self: *Browser, code: []const u8, s: f32, w: f32) void {
-        ui.leaf(line(w, 40 * s));
-        self.textLine("Sign in with Quick Connect", 28 * s, ui.white, w, 48 * s);
-        ui.open(line(w, 150 * s));
+    fn layoutQuick(self: *Browser, code: []const u8, s: f32, w: f32, h: f32) void {
+        const with_qr = code.len > 0 and self.qr.texture != 0;
+        // Whole pixels per module, so all modules are equally wide.
+        const modules = self.qr.w;
+        const qr_size = if (with_qr) @floor(@min(300 * s, h - 40 * s, w / 3) / modules) * modules else 0;
+        const gap = 48 * s;
+        var row = ui.box(w, @max(h, 1), ui.none, 0);
+        row.layout.childGap = @intFromFloat(gap);
+        ui.open(row);
+        defer ui.close();
+
+        const text_w = if (with_qr) @max(w - qr_size - gap, 1) else w;
+        var column = ui.box(text_w, @max(h, 1), ui.none, 0);
+        column.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        ui.open(column);
+        ui.leaf(line(text_w, 40 * s));
+        self.textLine("Sign in with Quick Connect", 28 * s, ui.white, text_w, 48 * s);
+        ui.open(line(text_w, 150 * s));
         if (code.len > 0) ui.text(code, 120 * s, ui.white) else ui.text("Connecting …", 24 * s, ui.grey);
         ui.close();
-        self.textLine("Enter this code in a Jellyfin app where you are signed in: Settings → Quick Connect.", 22 * s, ui.grey, w, 40 * s);
-        self.textLine(self.client.config.server, 22 * s, ui.grey, w, 40 * s);
+        if (with_qr) {
+            self.textLine("Scan the QR code with your phone, sign in and press Authorize.", 22 * s, ui.grey, text_w, 40 * s);
+            self.textLine("Or enter the code in a Jellyfin app: Settings → Quick Connect.", 22 * s, ui.grey, text_w, 40 * s);
+        } else {
+            self.textLine("Enter this code in a Jellyfin app where you are signed in: Settings → Quick Connect.", 22 * s, ui.grey, text_w, 40 * s);
+        }
+        self.textLine(self.phoneAddress(), 22 * s, ui.grey, text_w, 40 * s);
+        ui.close();
+
+        if (!with_qr) return;
+        // Level with the title, below the same empty line as the text.
+        var spaced = ui.box(qr_size, qr_size + 40 * s, ui.none, 0);
+        spaced.layout.padding.top = @intFromFloat(40 * s);
+        ui.open(spaced);
+        var picture = ui.box(qr_size, qr_size, ui.none, 8 * s);
+        picture.image.imageData = &self.qr;
+        ui.leaf(picture);
+        ui.close();
     }
 
     /// Opens a line that starts with a back button for the mouse, if there is

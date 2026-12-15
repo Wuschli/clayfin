@@ -6,6 +6,9 @@ const icons = @import("icons.zig");
 
 pub const Config = struct {
     server: []const u8 = "",
+    /// The server as a phone reaches it, for the QR code of Quick Connect.
+    /// Empty: `server`.
+    external_url: []const u8 = "",
     /// Empty: log in with Quick Connect.
     username: []const u8 = "",
     password: []const u8 = "",
@@ -124,6 +127,8 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
         section = .none;
         if (std.mem.eql(u8, key, "server")) {
             config.server = std.mem.trimEnd(u8, v, "/");
+        } else if (std.mem.eql(u8, key, "external_url")) {
+            config.external_url = std.mem.trimEnd(u8, v, "/");
         } else if (std.mem.eql(u8, key, "username")) {
             config.username = v;
         } else if (std.mem.eql(u8, key, "password")) {
@@ -191,6 +196,10 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
         std.log.err("config: 'server' must start with http:// or https://", .{});
         return error.InvalidConfig;
     }
+    if (config.external_url.len > 0 and !std.mem.startsWith(u8, config.external_url, "http://") and !std.mem.startsWith(u8, config.external_url, "https://")) {
+        std.log.err("config: 'external_url' must start with http:// or https://", .{});
+        return error.InvalidConfig;
+    }
     if (config.username.len == 0 and config.password.len > 0) {
         std.log.err("config: 'password' without 'username'", .{});
         return error.InvalidConfig;
@@ -212,6 +221,7 @@ test parse {
     const config = try parse(arena.allocator(),
         \\# comment
         \\server: https://tv.example:8920/jf/  # trailing
+        \\external_url: https://jf.example.org/
         \\username: john-doe
         \\password: "a: #b"c"
         \\audio: [de, en]   # German, else English
@@ -233,6 +243,7 @@ test parse {
         \\  nonsense: x
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
+    try std.testing.expectEqualStrings("https://jf.example.org", config.external_url);
     try std.testing.expectEqualStrings("john-doe", config.username);
     try std.testing.expectEqualStrings("a: #b\"c", config.password);
     try std.testing.expectEqual(2, config.audio.len);
@@ -260,6 +271,7 @@ test parse {
 
     const quick = try parse(arena.allocator(), "server: http://jf:8096\n");
     try std.testing.expectEqualStrings("", quick.username);
+    try std.testing.expectEqualStrings("", quick.external_url);
     try std.testing.expectEqual(5, quick.dim_after);
     try std.testing.expect(quick.forced_subtitles);
     try std.testing.expectEqualStrings("", quick.icon_font);

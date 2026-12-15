@@ -46,6 +46,8 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
       start or a default one started automatically (`config.yml`), switched from the start page (see below).
 - [x] Apps per profile: `users:` per app in `apps.yml`, and `{user}` in the command, e.g. for a Chrome
       profile (a YouTube login) per Jellyfin user (see below).
+- [x] QR code on the Quick Connect page that leads straight to Jellyfin's Quick Connect screen in the phone's
+      browser (see below).
 
 To evaluate:
 
@@ -209,6 +211,23 @@ its own list of profiles instead of asking the server for users.
 - Done this way (`src/apps.zig`): Clayfin replaces the placeholders before the handover, so
   `deploy/session.sh` is unchanged. The user's name comes with the start page (`/Users/{id}`); with an empty
   name `{user}` is the id. Other `{…}` stay as they are (`${HOME}` works).
+
+## QR code for Quick Connect
+
+Typing the address and finding Settings → Quick Connect on the phone is the slow part of adding a profile.
+
+- Next to the code on the Quick Connect page, a QR code with `<url>/web/#/quickconnect?code=<code>`. The web
+  app of 10.11 fills the field from `?code=`; signed out, it goes to the login and back to that page with the
+  code afterwards (tried with headless Chrome against 10.11.11), so only "Authorize" is left. A new code
+  (after 10 min) gets a new QR code.
+- `external_url:` in `config.yml` (optional): the address of the server as the phone reaches it, e.g.
+  `https://jellyfin.example.org` when `server:` is a LAN address the phone may not reach (mobile data) or a
+  name only the box resolves. Without it, the QR code uses `server:`. The address line shows the same.
+- `src/qr.zig`: own encoder (byte mode, level M, versions 1–10, up to 213 bytes), matches `qrencode` module
+  for module. Drawn as a texture, one texel per module with `GL_NEAREST`, whole pixels per module, white
+  quiet zone of 4 modules; about 300 px at 720p (450 at 1080p).
+- Not known: whether older servers (before 10.9) take `?code=`, and whether the Jellyfin apps on Android/iOS
+  open such a link themselves (they likely leave it to the browser).
 
 ## HDMI-CEC
 
