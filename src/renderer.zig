@@ -83,20 +83,37 @@ fn drawGlyph(g: text.Glyph, x: f32, y: f32) void {
     c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
 }
 
-fn drawText(b: c.Clay_BoundingBox, data: c.Clay_TextRenderData) void {
-    const col = data.textColor;
-    c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
+/// Marks a text element (`userData`) that gets a dark outline, for text
+/// straight on a video, which may be bright where the text is.
+pub var outlined: u8 = 0;
+
+/// The eight directions of the outline, drawn under the text.
+const around = [_][2]f32{ .{ -1, -1 }, .{ 0, -1 }, .{ 1, -1 }, .{ -1, 0 }, .{ 1, 0 }, .{ -1, 1 }, .{ 0, 1 }, .{ 1, 1 } };
+
+fn drawText(b: c.Clay_BoundingBox, data: c.Clay_TextRenderData, outline: bool) void {
     c.glUniform1i(u_glyph, 1);
     // Whole pixels keep the glyphs sharp.
-    var x = @round(b.x);
     const baseline = @round(b.y) + text.ascent(data.fontSize);
+    if (outline) {
+        // Faint per copy: where they overlap, at the stroke, it adds up.
+        c.glUniform4f(u_color, 0, 0, 0, 0.3 * data.textColor.a / 255);
+        const r = @max(@round(@as(f32, @floatFromInt(data.fontSize)) / 16), 1);
+        for (around) |d| drawLine(b.x + d[0] * r, baseline + d[1] * r, data);
+    }
+    const col = data.textColor;
+    c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
+    drawLine(b.x, baseline, data);
+    c.glUniform1i(u_glyph, 0);
+}
+
+fn drawLine(left: f32, baseline: f32, data: c.Clay_TextRenderData) void {
+    var x = @round(left);
     var it = text.iterate(data.stringContents);
     while (it.nextCodepoint()) |cp| {
         const g = text.glyph(data.fontSize, cp);
         drawGlyph(g, x, baseline);
         x += g.advance;
     }
-    c.glUniform1i(u_glyph, 0);
 }
 
 /// A custom element: its `customData` points to the icon, see `icon`.
@@ -187,7 +204,7 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
             continue;
         }
         if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_TEXT) {
-            drawText(cmd.boundingBox, cmd.renderData.text);
+            drawText(cmd.boundingBox, cmd.renderData.text, cmd.userData == @as(?*anyopaque, &outlined));
             continue;
         }
         if (cmd.commandType == c.CLAY_RENDER_COMMAND_TYPE_IMAGE) {

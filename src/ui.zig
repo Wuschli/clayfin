@@ -52,10 +52,20 @@ pub fn icon(which: Icon, size: f32, color: c.Clay_Color) void {
 
 /// `string` must stay valid until the frame is drawn.
 pub fn text(string: []const u8, size: f32, color: c.Clay_Color) void {
+    textWith(string, size, color, null);
+}
+
+/// The same with a dark outline, for text straight on a video.
+pub fn outlinedText(string: []const u8, size: f32, color: c.Clay_Color) void {
+    textWith(string, size, color, &renderer.outlined);
+}
+
+fn textWith(string: []const u8, size: f32, color: c.Clay_Color, user_data: ?*anyopaque) void {
     var config = std.mem.zeroes(c.Clay_TextElementConfig);
     config.fontSize = @intFromFloat(@max(size, 1));
     config.textColor = color;
     config.wrapMode = c.CLAY_TEXT_WRAP_NONE;
+    config.userData = user_data;
     c.Clay__OpenTextElement(
         .{ .isStaticallyAllocated = false, .length = @intCast(string.len), .chars = string.ptr },
         c.Clay__StoreTextElementConfig(config),

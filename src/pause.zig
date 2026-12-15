@@ -143,8 +143,8 @@ pub fn layout(info: Info, w: f32, s: f32) void {
     names.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
     names.layout.childGap = @intFromFloat(6 * s);
     ui.open(names);
-    ui.text(text.fit(a, info.name, 30 * s, left_w), 30 * s, ui.white);
-    if (info.about.len > 0) ui.text(text.fit(a, info.about, 20 * s, left_w), 20 * s, quiet);
+    ui.outlinedText(text.fit(a, info.name, 30 * s, left_w), 30 * s, ui.white);
+    if (info.about.len > 0) ui.outlinedText(text.fit(a, info.about, 20 * s, left_w), 20 * s, quiet);
     ui.close();
 
     var times = ui.box(inner - left_w, 0, ui.none, 0);
@@ -153,7 +153,7 @@ pub fn layout(info: Info, w: f32, s: f32) void {
     times.layout.childAlignment.x = c.CLAY_ALIGN_X_RIGHT;
     times.layout.childGap = @intFromFloat(6 * s);
     ui.open(times);
-    ui.text(clock.timeOfDay(&clock_buf, t.minute), 30 * s, ui.white);
+    ui.outlinedText(clock.timeOfDay(&clock_buf, t.minute), 30 * s, ui.white);
     if (info.duration > 0) {
         const left = @max(info.duration - info.position, 0);
         var end_buf: [8]u8 = undefined;
@@ -161,7 +161,7 @@ pub fn layout(info: Info, w: f32, s: f32) void {
         const end = clock.timeOfDay(&end_buf, clock.endsAt(t.minute, t.second, left));
         const rest = clock.length(&len_buf, clock.wholeMinutes(left));
         const shown = std.fmt.bufPrint(&line_buf, "ends at {s}  ·  {s} left", .{ end, rest }) catch "";
-        ui.text(shown, 20 * s, quiet);
+        ui.outlinedText(shown, 20 * s, quiet);
     }
     ui.close();
     ui.close();
