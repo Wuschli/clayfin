@@ -114,14 +114,33 @@ act() {
 
 # Clayfin's volume overlay changes the volume as Clayfin does and shows its
 # indicator on the X display of the app with process group $2 (cage's
-# Xwayland). It starts with the first volume key and gets the next ones.
+# Xwayland). It is started ahead (prepare_overlay), else with the first volume
+# key, and gets the next ones.
 volume() {
-    if [[ -z ${OVERLAY_PID:-} ]] || ! kill -0 "$OVERLAY_PID" 2>/dev/null; then
-        local display
-        display=$(app_display "$2")
-        coproc OVERLAY { DISPLAY=$display exec "$CLAYFIN" --volume-overlay --config "$CLAYFIN_CONFIG"; }
-    fi
+    overlay_runs || start_overlay "$(app_display "$2")"
     echo "$1" >&"${OVERLAY[1]}"
+}
+
+overlay_runs() {
+    [[ -n ${OVERLAY_PID:-} ]] && kill -0 "$OVERLAY_PID" 2>/dev/null
+}
+
+start_overlay() {
+    coproc OVERLAY { DISPLAY=$1 exec "$CLAYFIN" --volume-overlay --config "$CLAYFIN_CONFIG"; }
+}
+
+# Starts the overlay with the app, as soon as the app with process group $1 has
+# its X display: starting it with the first volume key, and with it Xwayland
+# (cage starts that for its first X client), took 1 to 2 s on the TV. Gives up
+# after PREPARE_UNTIL; the first key then starts it.
+prepare_overlay() {
+    local display
+    ((${EPOCHREALTIME/[.,]/} > PREPARE_UNTIL)) && return 0
+    overlay_runs && return 0
+    display=$(app_display "$1")
+    [[ -n $display ]] || return 1
+    start_overlay "$display"
+    echo "session: volume overlay ready on $display"
 }
 
 # The X display that cage gave its app: one a process of the app's session $1
@@ -139,20 +158,26 @@ app_display() {
 # Reads evtest lines while the app with process group $1 runs. A key with a
 # `hold` binding waits: let go early, it is a tap.
 handle_keys() {
-    local app=$1 line key status pending= deadline=0 left
+    local app=$1 line key status pending= deadline=0 left prepared=
     local -a timeout
+    PREPARE_UNTIL=$((${EPOCHREALTIME/[.,]/} + 30000000))
     while true; do
         timeout=()
         if [[ -n $pending ]]; then
             left=$((deadline - ${EPOCHREALTIME/[.,]/}))
             ((left < 1000)) && left=1000
             timeout=(-t "$((left / 1000000)).$(printf %06d $((left % 1000000)))")
+        elif [[ -z $prepared ]]; then
+            timeout=(-t 0.5) # to look for the app's display
         fi
         read -r "${timeout[@]}" line
         status=$?
-        if ((status > 128)); then # held long enough
-            act "${HELD[$pending]}" "$app" "$pending held"
-            pending=
+        if ((status > 128)); then
+            if [[ -n $pending ]]; then # held long enough
+                act "${HELD[$pending]}" "$app" "$pending held"
+                pending=
+            fi
+            [[ -z $prepared ]] && prepare_overlay "$app" && prepared=1
             continue
         fi
         ((status == 0)) || return 0

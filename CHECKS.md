@@ -25,7 +25,9 @@ d60cc97, built and installed at 11:59.
       left: cage 0.2 places such windows there, the overlay works around it).
 - [x] YouTube still reacts to the arrows and OK after the indicator was shown (the overlay must not take
       the keyboard).
-- [ ] The first volume key in an app shows the indicator without a long delay (Xwayland starts then).
+- [ ] The first volume key in an app shows the indicator at once (this commit): it took 1 to 2 s on
+      2026-12-15, as the overlay and Xwayland only started then. Now `journalctl _UID=1001` shows
+      `session: volume overlay ready on :0` (or another display) about a second after `session: starting`.
 
 ## Mouse per app (3b59464)
 

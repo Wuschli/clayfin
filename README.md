@@ -172,7 +172,7 @@ starts the app when Clayfin quits with code 10, and Clayfin again when the app e
 section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
 Escape or Back ends the app, Power ends the app and the session, and the volume keys change the system's
 volume as in Clayfin and show it in the same indicator on top of the app. For that the script runs
-`tv --volume-overlay` with the first volume key: cage has no layer shell, so the indicator is an X11 window
+`tv --volume-overlay` along with the app, as starting it (and with it Xwayland) with the first volume key took 1 to 2 s: cage has no layer shell, so the indicator is an X11 window
 (override-redirect, of type notification) on cage's Xwayland, which does not take the keyboard from the app.
 SDL needs X11 for it (`build-sdl.sh`); without it, or without Xwayland, only the volume changes. In the app, Back becomes Escape, so a browser goes back in its web app, not in
 its history, and Home reaches only the script. Further keys can send other keys per app with an indented
