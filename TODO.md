@@ -10,10 +10,10 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
       apps, and an app starts with the volume last set.
 - [x] Volume overlay in apps: the volume keys work in apps (`deploy/session.sh`), but nothing shows the
       new volume. An indicator like Clayfin's, on top of the app. cage has no layer shell (also not 0.3.1),
-      so `tv --volume-overlay` shows it as an X11 override-redirect window on cage's Xwayland.
+      so `clayfin --volume-overlay` shows it as an X11 override-redirect window on cage's Xwayland.
 - [x] Remap keys per app: YouTube does not react to the remote's OK button (`KEY_SELECT`; Chrome drops
       keys it has no DOM code for, also when XKB gives them another keysym). `keys: KEY_SELECT=KEY_ENTER`
-      in `apps.yml`; `tv --key-proxy` passes the keys on through uinput with other codes, and replaces
+      in `apps.yml`; `clayfin --key-proxy` passes the keys on through uinput with other codes, and replaces
       `deploy/xkb` (Back → Escape is a default of it now).
 - [x] Mouse per app: an option in `apps.yml` that overrides Clayfin's mouse setting (`--tv` turns the
       mouse off) for this app, e.g. mouse and cursor on in a browser app although Clayfin runs with `--tv`,
@@ -171,7 +171,7 @@ its own list of profiles instead of asking the server for users.
 
       profile: ask        # the page "Who is watching?" at each start (default); with one profile not shown
       profile: last       # the profile used last, without asking
-      profile: john-doe      # always this one (Jellyfin user name), without asking
+      profile: alice         # always this one (Jellyfin user name), without asking
 
   Never asked when Clayfin comes back from an app (`CLAYFIN_AFTER_APP`): the profile stays the same.
 - The page: one card per profile with the user's picture (`/Users/{id}/Images/Primary`, else the initial)
@@ -196,7 +196,7 @@ its own list of profiles instead of asking the server for users.
 
 ## Apps per profile
 
-- `users: john-doe, anna` for an app in `apps.yml`: only these profiles see it (Jellyfin user names, case
+- `users: alice, bob` for an app in `apps.yml`: only these profiles see it (Jellyfin user names, case
   ignored). Without it every profile sees it.
 - In `command`, Clayfin replaces `{user}` with the name of the profile, made safe for the shell and for
   paths (letters, digits, `-` and `_`, everything else becomes `_`, lower case), and `{user_id}` with the

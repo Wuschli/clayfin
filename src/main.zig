@@ -1062,7 +1062,7 @@ pub fn main(init: std.process.Init) !u8 {
     keymap.load(init.io, gpa, keys_path);
     apps.load(init.io, init.arena.allocator(), apps_path, init.environ_map);
 
-    const window = c.SDL_CreateWindow("tv", 1280, 720, flags) orelse return error.Window;
+    const window = c.SDL_CreateWindow("Clayfin", 1280, 720, flags) orelse return error.Window;
     defer c.SDL_DestroyWindow(window);
     if (!mouse.enabled) _ = c.SDL_HideCursor();
     display.init(window, settings.match_refresh_rate, drm, settings.refresh_rate_wait);

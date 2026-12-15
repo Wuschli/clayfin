@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Clayfin's key proxy (tv --key-proxy, run by session.sh while an app runs)
+# Clayfin's key proxy (clayfin --key-proxy, run by session.sh while an app runs)
 # creates virtual keyboards: the group input (user tv) may use /dev/uinput.
 # static_node also covers the node that exists before the module is loaded.
 KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", GROUP="input", MODE="0660"

@@ -39,7 +39,7 @@ code is needed only once; a profile whose device was removed in Jellyfin disappe
 
     profile: ask             # "Who is watching?" at each start, with more than one profile (the default)
     profile: last            # the profile used last
-    profile: anna            # always this user (the Jellyfin user name)
+    profile: bob             # always this user (the Jellyfin user name)
 
 Coming back from an app, Clayfin always continues with the profile that was in use.
 
@@ -216,18 +216,18 @@ starts the app when Clayfin quits with code 10, and Clayfin again when the app e
 section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
 Escape or Back ends the app, Power ends the app and the session, and the volume keys change the system's
 volume as in Clayfin and show it in the same indicator on top of the app. For that the script runs
-`tv --volume-overlay` along with the app, as starting it (and with it Xwayland) with the first volume key took 1 to 2 s: cage has no layer shell, so the indicator is an X11 window
+`clayfin --volume-overlay` along with the app, as starting it (and with it Xwayland) with the first volume key took 1 to 2 s: cage has no layer shell, so the indicator is an X11 window
 (override-redirect, of type notification) on cage's Xwayland, which does not take the keyboard from the app.
 SDL needs X11 for it (`build-sdl.sh`); without it, or without Xwayland, only the volume changes. In the app, Back becomes Escape, so a browser goes back in its web app, not in
 its history, and Home reaches only the script. Further keys can send other keys per app with an indented
 `keys:`, such as `keys: KEY_SELECT=KEY_ENTER` for YouTube: Chrome ignores the remote's OK button (`KEY_SELECT`)
-entirely. For this the script runs `tv --key-proxy`, which takes over the keyboards and passes their keys on
+entirely. For this the script runs `clayfin --key-proxy`, which takes over the keyboards and passes their keys on
 through virtual keyboards (`/dev/uinput`, made usable for the group `input` by `deploy/70-clayfin-uinput.rules`).
 An app has the mouse when Clayfin has it, so with `--tv` it gets none: the key proxy also takes over the
 mice, touchpads and wheels and passes on only their keys, and the script gives the app a cursor theme whose cursor
 is invisible (`XCURSOR_PATH`), as cage draws a cursor as long as a mouse exists. An indented `mouse: on` or
 `mouse: off` decides it per app, as for a browser that should have the mouse on the TV.
-With profiles, `users: john-doe, anna` (Jellyfin user names) shows an app only to these users; without it, everyone
+With profiles, `users: alice, bob` (Jellyfin user names) shows an app only to these users; without it, everyone
 sees it. In the command, `{user}` stands for the user in use, made safe for the shell and for paths (lower case,
 other characters than letters, digits, `-` and `_` become `_`), and `{user_id}` for the user's id, so each
 profile can have its own browser profile, and with it its own YouTube login:

@@ -70,7 +70,7 @@ or API key is in the history. What is in it is personal, not secret:
 - [ ] `CHECKS.md`, `TODO.md`, `XBOX.md`: remove, or turn the open points into GitHub issues. Public plans can
   stay in a short "Roadmap" section of the README.
 - [ ] `build_and_deploy.sh`: remove; the README describes the same steps.
-- [ ] Example names: `alice, bob` or similar instead of `john-doe, anna` (also in the tests).
+- [x] Example names: `alice, bob` or similar instead of `john-doe, anna` (also in the tests).
 
 ### Commit history
 
@@ -101,7 +101,7 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 - [ ] `zig build test`: add a test step, so others (and CI) can run the unit tests.
 - [ ] CI: a GitHub Actions workflow that builds on Debian 13 (with `build-sdl.sh` and `build-mpv.sh`, cached)
   and runs the tests. Catches a broken build before users do.
-- [ ] The program is called `tv`. Rename it to `clayfin` (binary, `/opt/clayfin/bin/tv`, service file,
+- [x] The program is called `tv`. Rename it to `clayfin` (binary, `/opt/clayfin/bin/tv`, service file,
   `session.sh`'s `CLAYFIN=`); `tv` collides easily.
 
 ### The installation assumes this one machine

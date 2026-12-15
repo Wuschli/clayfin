@@ -11,7 +11,7 @@
 # to Clayfin.
 set -u
 
-CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/tv}
+CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/clayfin}
 HOLD_US=500000 # how long `hold` keys are held, as in Clayfin
 export CLAYFIN_LAUNCH="${XDG_RUNTIME_DIR:-/tmp}/clayfin-launch"
 QUIT="$CLAYFIN_LAUNCH.quit"

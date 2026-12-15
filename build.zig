@@ -38,7 +38,7 @@ pub fn build(b: *std.Build) void {
     mod.linkSystemLibrary("fontconfig", .{});
     mod.linkSystemLibrary("libjpeg", .{});
 
-    const exe = b.addExecutable(.{ .name = "tv", .root_module = mod });
+    const exe = b.addExecutable(.{ .name = "clayfin", .root_module = mod });
     b.installArtifact(exe);
 
     const run = b.addRunArtifact(exe);

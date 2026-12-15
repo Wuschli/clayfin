@@ -256,9 +256,9 @@ pub fn remove(id: []const u8, token: ?[]const u8) bool {
 
 test parse {
     server = "http://jf";
-    parse("http://jf\nlast b\na ta Anna Maria\nb tb Bo\nbroken\nc tc \n");
+    parse("http://jf\nlast b\na ta Bob Miller\nb tb Bo\nbroken\nc tc \n");
     try std.testing.expectEqual(3, count);
-    try std.testing.expectEqualStrings("Anna Maria", list[0].name());
+    try std.testing.expectEqualStrings("Bob Miller", list[0].name());
     try std.testing.expectEqualStrings("tb", list[1].token());
     try std.testing.expectEqualStrings("", list[2].name());
     try std.testing.expectEqualStrings("b", last_buf[0..last_len]);

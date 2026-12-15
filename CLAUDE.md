@@ -38,7 +38,7 @@ mock server on 127.0.0.1 answers the few endpoints Clayfin uses.
 ## Running Clayfin without a screen
 
     env HOME=<scratch home> SDL_VIDEO_DRIVER=offscreen SHOTS=<dir> SCRIPT="<steps>" LD_PRELOAD=<shim.so> \
-      LD_LIBRARY_PATH=$PWD/mpv-next/lib timeout 60 zig-out/bin/tv --config <test config> --keys keys.yml --mpv-config <empty file>
+      LD_LIBRARY_PATH=$PWD/mpv-next/lib timeout 60 zig-out/bin/clayfin --config <test config> --keys keys.yml --mpv-config <empty file>
 
 - `HOME` points into the scratchpad, so the user's `~/.local/state/clayfin` stays untouched.
 - The shim is a small C library (`gcc -shared -fPIC ... -lSDL3 -lGLESv2`) that wraps `SDL_GL_SwapWindow`.

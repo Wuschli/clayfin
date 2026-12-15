@@ -17,7 +17,7 @@ pub const App = struct {
     keys: []const u8 = "",
     /// Whether the app gets the mouse; null: as Clayfin (`--tv` is without).
     mouse: ?bool = null,
-    /// The Jellyfin users that see it, as "john-doe, anna". Empty: everyone.
+    /// The Jellyfin users that see it, as "alice, bob". Empty: everyone.
     users: []const u8 = "",
 };
 
@@ -264,7 +264,7 @@ test parse {
         \\  image: tube.png
         \\  keys: KEY_SELECT=KEY_ENTER
         \\  mouse: On
-        \\  users: John-Doe, anna
+        \\  users: Alice, bob
         \\  command: chrome https://tube.example/
         \\No command:
         \\  image: x.png
@@ -283,7 +283,7 @@ test parse {
     try std.testing.expectEqual(true, apps[2].mouse);
     try std.testing.expectEqual(null, apps[0].mouse);
     try std.testing.expect(forUser(apps[0], "anyone"));
-    try std.testing.expect(forUser(apps[2], "john-doe") and forUser(apps[2], "Anna") and !forUser(apps[2], "kid"));
+    try std.testing.expect(forUser(apps[2], "alice") and forUser(apps[2], "Bob") and !forUser(apps[2], "kid"));
 }
 
 test writeCommand {

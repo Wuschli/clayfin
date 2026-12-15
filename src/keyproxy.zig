@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `tv --key-proxy MAP`, run by deploy/session.sh while an app runs. It takes
+//! `clayfin --key-proxy MAP`, run by deploy/session.sh while an app runs. It takes
 //! the keyboards (also the remote) for itself and passes their events on
 //! through a virtual keyboard each (uinput), with key codes changed as MAP
 //! says: "353=28 172=0", evdev codes, 0 for nothing. A browser only reacts to

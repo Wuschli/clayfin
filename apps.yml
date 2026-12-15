@@ -13,7 +13,7 @@
 # KEY_SELECT, which Chrome ignores entirely.
 # "mouse: on" or "mouse: off" gives the app the mouse or not. Without it the app
 # does as Clayfin: with --tv (as on the TV) no mouse and no cursor.
-# "users: john-doe, anna" shows the app only to these Jellyfin users (profiles).
+# "users: alice, bob" shows the app only to these Jellyfin users (profiles).
 # In the command, {user} is the Jellyfin user in use (lower case, other
 # characters than letters, digits, - and _ become _), {user_id} the user's id:
 # with Chrome's --user-data-dir each profile has its own YouTube login. Chrome's

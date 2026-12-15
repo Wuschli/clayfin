@@ -223,7 +223,7 @@ test parse {
         \\# comment
         \\server: https://tv.example:8920/jf/  # trailing
         \\external_url: https://jf.example.org/
-        \\username: john-doe
+        \\username: alice
         \\password: "a: #b"c"
         \\audio: [de, en]   # German, else English
         \\subtitles: none
@@ -237,7 +237,7 @@ test parse {
         \\refresh_rate_wait: 5 s
         \\next_episode_before: 45 s
         \\icon_font: /usr/share/fonts/symbols.ttf
-        \\profile: Anna Maria
+        \\profile: Bob Miller
         \\icons:
         \\  play: play_arrow
         \\  search: U+E8B6
@@ -245,7 +245,7 @@ test parse {
     );
     try std.testing.expectEqualStrings("https://tv.example:8920/jf", config.server);
     try std.testing.expectEqualStrings("https://jf.example.org", config.external_url);
-    try std.testing.expectEqualStrings("john-doe", config.username);
+    try std.testing.expectEqualStrings("alice", config.username);
     try std.testing.expectEqualStrings("a: #b\"c", config.password);
     try std.testing.expectEqual(2, config.audio.len);
     try std.testing.expectEqualStrings("en", config.audio[1]);
@@ -264,7 +264,7 @@ test parse {
     try std.testing.expectEqual(5, config.refresh_rate_wait);
     try std.testing.expectEqual(45, config.next_episode_before);
     try std.testing.expectEqualStrings("/usr/share/fonts/symbols.ttf", config.icon_font);
-    try std.testing.expectEqualStrings("Anna Maria", config.profile.named);
+    try std.testing.expectEqualStrings("Bob Miller", config.profile.named);
     try std.testing.expectEqual(2, config.icons.len);
     try std.testing.expectEqual(.play, config.icons[0].icon);
     try std.testing.expectEqualStrings("play_arrow", config.icons[0].glyph.name);
