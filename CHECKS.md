@@ -1,24 +1,18 @@
 # Open checks on the TV
 
 Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off once it was seen working
-there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 11:25: checkout at
-040fd13, built and installed at 11:23.
-
-## Before testing
-
-- [x] SDL with X11, for the volume overlay: `/opt/clayfin/lib/libSDL3.so` from `./build-sdl.sh` (040fd13,
-      without XTest) loads libX11 (seen 2026-12-15, 11:25).
-- [x] `/etc/clayfin/apps.yml`: YouTube has the indented line `keys: KEY_SELECT=KEY_ENTER` (seen 2026-12-15).
-- [ ] Orphaned `cage` processes from the old `tv-kiosk.service` (Dec 12) still run on 2026-12-15 (8 of them,
-      user `tv`, two with the old Chrome kiosk); end them or reboot.
+there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 11:40: checkout at
+dced75c, built at 11:23 (040fd13), installed at 11:35.
 
 ## Nothing left after a stop (c1b2d57)
 
-- [ ] `install.sh` put `/etc/systemd/logind.conf.d/clayfin.conf` in place and reloaded logind:
+- [x] `install.sh` put `/etc/systemd/logind.conf.d/clayfin.conf` in place and reloaded logind (seen 2026-12-15):
       `systemd-analyze cat-config systemd/logind.conf | grep Kill` shows `KillUserProcesses=yes`, `KillOnlyUsers=tv`.
 - [ ] YouTube open, then `sudo systemctl stop clayfin`: it stops within a few seconds, `pgrep -u tv cage` and
       `pgrep -u tv chrome` find nothing, `journalctl _UID=1001` shows `session: stopping`, and
       `loginctl list-sessions` has no session of `tv` left behind (except the `manager` one).
+- [x] A stop is no failure any more (dced75c): `Deactivated successfully` after `Stopping` (seen 2026-12-15,
+      11:35:41); quitting with Power too, the session of `tv` was removed and the picture went off.
 - [ ] The next YouTube start is still logged in (Chrome could save its cookies before cage ended).
 - [ ] During a video, `sudo systemctl stop clayfin`: the position is kept in Jellyfin, as before.
 
