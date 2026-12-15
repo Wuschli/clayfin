@@ -44,7 +44,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 
 To evaluate:
 
-- Clayfin on other platforms: Xbox possible at all? Windows and Mac in any case.
+- Clayfin on Windows and Mac. (The Xbox is evaluated in `XBOX.md`.)
 - Jellyfin profiles: show the users at login and/or switch between them; YouTube on the TV as the model for
   the UI.
 - Apps per profile: keep the apps configuration (`apps.yml`) for each profile.
