@@ -14,7 +14,7 @@ Clayfin is an independent project and not affiliated with or endorsed by the Jel
 named only to say which server it works with; Clayfin does not use the Jellyfin logo.
 
 ## Why Clayfin exists
-This project started after trying to run a simple Jellyfin player on my media PC that barely plays 4K Dolby Vision Profile 5 videos. All the options I found had poor performance, ugly user interfaces or didn't work well together with the docker containers running on the same machine. I didn't have enough time to write all this by hand so I decided to try to let AI do all of the hard work and just check for my specific specs and needs. I just wanted something that works, not another side-project.
+This project started after trying to run a simple Jellyfin player on my media PC that barely plays 4K Dolby Vision Profile 5 videos when no extra UI program is running. All the options I found had poor performance, ugly user interfaces or didn't work well together with the docker containers running on the same machine. I didn't have enough time or motivation to write all this by hand so I decided to try to let AI do all of the hard work and just check for my specific specs and needs. I just wanted something that works, not another side-project. Clayfin is not meant to be the next killer-app that makes me rich, just a barebones solution for my needs. But maybe it helps someone else as well.
 
 ## Setup
 
