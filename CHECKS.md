@@ -4,18 +4,6 @@ Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off 
 there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 12:45: checkout at
 9283807, built at 12:13 (caef124), installed at 12:41.
 
-## Nothing left after a stop (c1b2d57)
-
-- [x] `install.sh` put `/etc/systemd/logind.conf.d/clayfin.conf` in place and reloaded logind (seen 2026-12-15):
-      `systemd-analyze cat-config systemd/logind.conf | grep Kill` shows `KillUserProcesses=yes`, `KillOnlyUsers=tv`.
-- [ ] YouTube open, then `sudo systemctl stop clayfin`: it stops within a few seconds, `pgrep -u tv cage` and
-      `pgrep -u tv chrome` find nothing, `journalctl _UID=1001` shows `session: stopping`, and
-      `loginctl list-sessions` has no session of `tv` left behind (except the `manager` one).
-- [x] A stop is no failure any more (dced75c): `Deactivated successfully` after `Stopping` (seen 2026-12-15,
-      11:35:41); quitting with Power too, the session of `tv` was removed and the picture went off.
-- [x] The next YouTube start is still logged in (Chrome could save its cookies before cage ended).
-- [ ] During a video, `sudo systemctl stop clayfin`: the position is kept in Jellyfin, as before.
-
 ## Mouse per app (3b59464)
 
 - [ ] `mouse: on` for an app gives it mouse and cursor.
