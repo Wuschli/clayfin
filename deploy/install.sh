@@ -28,6 +28,11 @@ fi
 install -m 644 deploy/clayfin.service deploy/clayfin-power.service /etc/systemd/system/
 systemctl daemon-reload
 
+# Ends what is left of a session of tv when it closes; read again without a restart.
+install -d /etc/systemd/logind.conf.d
+install -m 644 deploy/logind-clayfin.conf /etc/systemd/logind.conf.d/clayfin.conf
+systemctl reload systemd-logind
+
 # The key proxy for apps needs /dev/uinput.
 install -m 644 deploy/70-clayfin-uinput.rules /etc/udev/rules.d/
 echo uinput >/etc/modules-load.d/clayfin.conf

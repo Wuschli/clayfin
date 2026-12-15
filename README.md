@@ -168,7 +168,7 @@ in a row of their own on the start page, after Next Up. A picture for the tile i
 `Name:` and the indented keys `image:` and `command:`. The image is a PNG, 16:9 like Next Up, next to
 `apps.yml` or else in `images/` of the working directory, as in the repository.
 Clayfin cannot hand over the screen itself, so it quits for them: `deploy/session.sh` runs Clayfin,
-starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. While it runs, the
+starts the app when Clayfin quits with code 10, and Clayfin again when the app ends. Stopping the service (SIGTERM or SIGHUP to the script) ends a running app as Back does, or Clayfin; as the login session moves them out of the service's cgroup, systemd would not. `install.sh` also has logind end whatever is left in a session of the user `tv` when it closes (`deploy/logind-clayfin.conf`). While it runs, the
 section `apps` of `keys.yml` applies: by default Home (on the remote a long press of Back) or holding
 Escape or Back ends the app, Power ends the app and the session, and the volume keys change the system's
 volume as in Clayfin and show it in the same indicator on top of the app. For that the script runs

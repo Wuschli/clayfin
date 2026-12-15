@@ -185,7 +185,10 @@ end_app() {
         done
     fi
     kill -TERM -- "-$1" 2>/dev/null || return 0
-    sleep 5
+    for ((i = 0; i < 50; i++)); do
+        kill -0 -- "-$1" 2>/dev/null || return 0
+        sleep 0.1
+    done
     kill -KILL -- "-$1" 2>/dev/null
     return 0
 }
@@ -210,14 +213,35 @@ run_app() {
         setsid bash -c "$1" &
     fi
     app=$!
+    APP=$app
     # The app's display server picks up the proxy's keyboards when they appear.
     setsid "$0" --watch "$app" "$KEYS" "$DEFAULT_KEYS ${2:-}" "$mouse" &
     watcher=$!
+    WATCHER=$watcher
     wait "$app"
     echo "session: app ended ($?)"
+    APP=
     kill -TERM -- "-$watcher" 2>/dev/null
     wait "$watcher" 2>/dev/null
+    WATCHER=
     [[ ! -e $QUIT ]]
+}
+
+# On SIGTERM (systemctl stop) or SIGHUP, ends what runs: the app as `close`
+# does, or Clayfin, which then still reports the position. Nobody else would
+# end the app: with PAMName, logind moves the session out of the service's
+# cgroup, so systemd signals only this script, and the app has no terminal
+# that would give it a SIGHUP.
+stop() {
+    trap '' TERM HUP INT
+    echo "session: stopping"
+    [[ -n $APP ]] && end_app "$APP"
+    [[ -n $WATCHER ]] && kill -TERM -- "-$WATCHER" 2>/dev/null
+    if [[ -n $CLAYFIN_PID ]]; then
+        kill -TERM "$CLAYFIN_PID" 2>/dev/null
+        wait "$CLAYFIN_PID"
+    fi
+    exit 143
 }
 
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0 # sourced by a test
@@ -240,10 +264,17 @@ for ((i = 0; i < ${#args[@]} - 1; i++)); do
     [[ ${args[i]} == --config ]] && CLAYFIN_CONFIG=${args[i + 1]}
 done
 
+APP= WATCHER= CLAYFIN_PID=
+trap stop TERM HUP INT
 while true; do
     rm -f "$CLAYFIN_LAUNCH"
-    "$CLAYFIN" "$@"
+    # In the background, as bash runs a trap only after the program in the
+    # foreground ended; with its standard input, which would be /dev/null.
+    "$CLAYFIN" "$@" <&0 &
+    CLAYFIN_PID=$!
+    wait "$CLAYFIN_PID"
     code=$?
+    CLAYFIN_PID=
     [[ $code == 10 && -s $CLAYFIN_LAUNCH ]] || exit "$code"
     # The command, the keys of the app (maybe none), and its mouse.
     command= app_keys= app_mouse=

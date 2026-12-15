@@ -27,7 +27,8 @@ ExecStart=/opt/clayfin/bin/session.sh --drm --tv --config /etc/clayfin/config.ym
 # second stop within that time does not need its own.
 ExecStopPost=-+/usr/bin/systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms --unit=clayfin-screen-off /opt/clayfin/bin/screen-off.sh
 
-# SIGTERM quits cleanly and still reports the position to Jellyfin.
-TimeoutStopSec=10
+# SIGTERM quits cleanly and still reports the position to Jellyfin; an app
+# gets up to 5 s, and its display server another 5 (session.sh).
+TimeoutStopSec=15
 Restart=on-failure
 RestartSec=3
