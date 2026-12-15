@@ -73,7 +73,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 ## Previous and next (4ee9f92, 9f947bb)
 
 - [ ] In a video without chapters, the remote's previous key first goes back to the start (from 3 s on), and
-      only a press within the first 3 s goes to the previous episode (this commit; before, it went to the
+      only a press within the first 3 s goes to the previous episode (0e6a84c; before, it went to the
       previous episode at once).
 - [ ] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
       chapter), and after the last / before the first one to the next / previous episode.
