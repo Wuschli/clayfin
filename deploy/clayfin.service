@@ -3,14 +3,16 @@
 Description=Clayfin, Jellyfin client on the TV
 After=systemd-user-sessions.service network-online.target sound.target
 Wants=network-online.target
-Conflicts=tv-kiosk.service getty@tty7.service
+Conflicts=getty@tty7.service
 
 [Service]
 User=tv
 Group=tv
 # Opens a session, which provides XDG_RUNTIME_DIR for PipeWire.
 PAMName=login
-# An own console, so key presses do not end up in a login prompt.
+# An own console, so key presses do not end up in a login prompt. tty7 is the one
+# usually free of a getty; another one needs the same number here, in Conflicts=
+# and in chvt below.
 TTYPath=/dev/tty7
 StandardInput=tty
 StandardOutput=journal

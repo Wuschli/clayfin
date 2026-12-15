@@ -14,7 +14,7 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
          libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
          libswresample-dev libswscale-dev libass-dev libfreetype-dev \
          libfontconfig-dev libx11-dev libxext-dev libjpeg62-turbo-dev xwayland \
-         libdrm-tests
+         libdrm-tests evtest
 
 2. Build SDL (Debian's is too old) and libmpv (the submodule `mpv`, at PR #18607: gpu-next in the render
    API). Run `./build-mpv.sh` again whenever mpv changes:
@@ -49,19 +49,64 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
      under another address (`server:` is a LAN address or a name only the box knows), set
      `external_url: https://jellyfin.example.org`.
 
-8. Install on the TV:
+8. Install on the TV. `install.sh` asks whether Clayfin should run as a new user or an existing one, and
+   its name (default `tv`; on an update the installed one). `--user NAME` skips the questions and creates
+   the user if there is none; without a terminal it takes the default. It changes the system as follows:
+   - the user: created without a login shell if new; added to the groups `video`, `render`, `input` and
+     `audio` (one that does not exist is skipped with a note); lingering on (`loginctl enable-linger`), so
+     PipeWire keeps running between sessions. The service runs with the group of the same name as the
+     user if there is one, else with the user's own group.
+   - `/opt/clayfin`: the program, its scripts and the libraries from `mpv-next/lib`
+   - `/etc/clayfin`: `keys.yml`, `mpv.conf`, `apps.yml` and `config.yml` (copied from the project directory
+     if it is there, readable by that group, mode 640); existing files are kept. `apps.yml` holds only an
+     example, YouTube in Chrome inside cage, commented out (see [Apps](usage.md#apps)).
+   - `/etc/systemd/system`: `clayfin.service` (with the chosen user in `User=` and `Group=`) and
+     `clayfin-power.service`
+   - `/etc/systemd/logind.conf.d/clayfin.conf` (with the chosen user): logind ends what is left of the
+     user's session when it closes (see [Apps](usage.md#apps))
+   - `/etc/udev/rules.d/70-clayfin-uinput.rules` and `/etc/modules-load.d/clayfin.conf`: the module
+     `uinput`, usable by the group `input`, for the key proxy of apps
 
        sudo deploy/install.sh
        sudo systemctl start clayfin
 
-   - Installs to `/opt/clayfin`; settings live in `/etc/clayfin` (`config.yml`, `keys.yml`, `mpv.conf`,
-     `apps.yml`). Existing settings there are kept; `config.yml` is copied from the project directory if
-     there is none yet (`root:tv`, mode 640).
-   - `clayfin.service` runs as user `tv`, with `--drm --tv`.
-   - `clayfin-power.service` starts it with the power key of the remote; `quit: [Q, Power]` in `keys.yml`
-     ends it.
-   - Also installs `deploy/logind-clayfin.conf` and `deploy/70-clayfin-uinput.rules` (see [Apps](usage.md#apps)).
-   - Switches the TV's signal off when Clayfin stops (see [The TV's signal](#the-tvs-signal)).
+   - `clayfin.service` runs Clayfin with `--drm --tv` on tty7, its own console, which it switches to; no
+     login prompt (getty) runs there. Another console needs the same number in `TTYPath=`, `Conflicts=` and
+     the `chvt` line of the service.
+   - When it stops, the TV's signal is switched off (see [The TV's signal](#the-tvs-signal)).
+   - `quit: [Q, Power]` in `keys.yml` ends it.
+
+9. Optional: start Clayfin with the power key of the remote. `clayfin-power.service` watches all keyboard
+   devices with `evtest`, also ones plugged in later (only some:
+   `DEVICES="/dev/input/by-id/usb-MyRemote-*-event-kbd"` in `/etc/clayfin/power-key.conf`). While Clayfin
+   runs, the key quits it through `keys.yml`; if it is still running 10 s later, the service stops it.
+   logind switches the machine off with the power key by default, so turn that off first:
+
+       printf '[Login]\nHandlePowerKey=ignore\n' | sudo tee /etc/systemd/logind.conf.d/power-key.conf
+       sudo systemctl reload systemd-logind
+       sudo systemctl enable --now clayfin-power
+
+## Uninstall
+
+    sudo deploy/uninstall.sh
+
+Removes everything listed in step 8 and asks whether to delete the settings in `/etc/clayfin` and the user
+with its home (default: keep both). `--keep` keeps both, `--purge` deletes both, without asking; without a
+terminal it keeps both. A kept user stays in the groups and keeps lingering. The files of step 9
+(`power-key.conf` of logind) stay.
+
+## Update
+
+    git pull && git submodule update --init
+    ./build-mpv.sh                      # only if the submodule mpv changed; ./build-sdl.sh likewise for SDL
+    zig build -Doptimize=ReleaseSafe
+    sudo systemctl stop clayfin
+    sudo deploy/install.sh              # asks again; Enter keeps the installed user
+    sudo systemctl start clayfin
+    sudo systemctl restart clayfin-power    # if it is enabled, for a new power-key.sh
+
+The settings in `/etc/clayfin` are kept, so new defaults of `keys.yml`, `mpv.conf` or `apps.yml` do not reach
+them by themselves: compare them with the ones in the repository.
 
 ## The TV's signal
 

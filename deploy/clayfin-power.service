@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
 Description=Start Clayfin with the power key of the remote
-# The old listener reacts to the same key.
-Conflicts=power-key-start.service
 
 [Service]
 ExecStart=/opt/clayfin/bin/power-key.sh

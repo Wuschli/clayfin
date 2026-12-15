@@ -115,18 +115,22 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
   optional and explain it.
   Done: a generic `deploy/hdmi-power.sh` (finds the output and driver itself, needs `modetest`, does nothing
   without it, settings in `/etc/clayfin/hdmi-power.conf`), documented in `docs/setup.md`.
-- [ ] `Conflicts=tv-kiosk.service` refers to an own, older service: remove.
-- [ ] The user `tv` is expected but never created. `install.sh` (or the README) needs `useradd` and the
+- [x] `Conflicts=tv-kiosk.service` refers to an own, older service: remove.
+- [x] The user `tv` is expected but never created. `install.sh` (or the README) needs `useradd` and the
   groups (`video`, `render`, `input`, `audio`), or the user name becomes a setting.
-- [ ] `/dev/tty7` and `chvt 7` are fixed: explain, or make configurable.
-- [ ] No uninstall: an `uninstall.sh` (or a list in the README) of what `install.sh` creates
+- [x] `/dev/tty7` and `chvt 7` are fixed: explain, or make configurable.
+- [x] No uninstall: an `uninstall.sh` (or a list in the README) of what `install.sh` creates
   (`/opt/clayfin`, `/etc/clayfin`, the services, the logind drop-in, the udev rule,
   `/etc/modules-load.d/clayfin.conf`).
-- [ ] `install.sh` changes logind, udev and kernel modules: list that in the README before the command,
+- [x] `install.sh` changes logind, udev and kernel modules: list that in the README before the command,
   so nobody is surprised.
-- [ ] `apps.yml` ships YouTube with `google-chrome` and `cage` as default. Neither is a dependency: mark it
+- [x] `apps.yml` ships YouTube with `google-chrome` and `cage` as default. Neither is a dependency: mark it
   as an example, or ship it commented out. (The TV user agent for YouTube's TV interface is common practice,
   but it is a workaround, not an official way.)
+- [x] Also found and done: `power-key.sh` listened only to the owner's remote and needed `evtest` without
+  saying so; it now watches every keyboard device (or `DEVICES` in `/etc/clayfin/power-key.conf`), and
+  `docs/setup.md` names `evtest` and logind's `HandlePowerKey=ignore`. `install.sh` asks for the user (new
+  or existing, its name), `uninstall.sh` whether to delete it and the settings.
 
 ## What normal users need
 
@@ -147,7 +151,7 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 - [ ] **Releases**: version numbers (tags, `--version`), a `CHANGELOG.md`, and on GitHub Releases ideally a
   prebuilt tarball for Debian 13 / x86_64 with the libraries from `mpv-next/lib` (what `install.sh` already
   copies). That saves users the hour of building mpv. Later perhaps a `.deb`.
-- [ ] **Updates**: how to update (what `install.sh` keeps in `/etc/clayfin`, and that new keys in
+- [x] **Updates**: how to update (what `install.sh` keeps in `/etc/clayfin`, and that new keys in
   `keys.yml` must be added by hand). The release notes should name such keys.
 - [ ] **Supported Jellyfin versions**: tested with 10.11; say so.
 - [ ] **Security notes**: where logins are kept (`~/.local/state/clayfin/profiles`, readable only by the

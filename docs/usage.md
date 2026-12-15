@@ -125,7 +125,7 @@ after Next Up:
   apps open as windows.
 - Stopping the service (SIGTERM or SIGHUP to the script) ends a running app as Back does, or Clayfin; as the
   login session moves them out of the service's cgroup, systemd would not. `install.sh` also has logind end
-  whatever is left in a session of the user `tv` when it closes (`deploy/logind-clayfin.conf`).
+  whatever is left in a session of the user Clayfin runs as when it closes (`deploy/logind-clayfin.conf`).
 
 Keys while an app runs (section `apps` of `keys.yml`), by default:
 - Home (on the remote a long press of Back), or holding Escape or Back: end the app.
@@ -174,7 +174,8 @@ Clayfin plays the file as it is on the server, so the original audio track reach
 PipeWire sends PCM to the HDMI output. Its default profile is stereo, which mixes 5.1 and 7.1 down to two
 channels. For all channels, choose a surround profile of the card once; WirePlumber keeps it. Run it as
 the user of the session: on the TV `sudo -u tv XDG_RUNTIME_DIR=/run/user/$(id -u tv) pactl …`
-(`pactl` is in `pulseaudio-utils`, it talks to `pipewire-pulse`):
+(with the user chosen at the installation instead of `tv`; `pactl` is in `pulseaudio-utils`, it talks to
+`pipewire-pulse`):
 
     pactl list cards                     # the card's name and its profiles, e.g. output:hdmi-surround71
     pactl set-card-profile alsa_card.pci-0000_00_1f.3 output:hdmi-surround71
