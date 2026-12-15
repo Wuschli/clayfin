@@ -29,7 +29,7 @@ d60cc97, built and installed at 11:59.
 
 ## Mouse per app (3b59464)
 
-- [ ] The tilt wheel of the wireless mouse scrolls nothing in YouTube (this commit, needs a build):
+- [ ] The tilt wheel of the wireless mouse scrolls nothing in YouTube (c87e520, needs a build):
       `journalctl _UID=1001` shows `key-proxy: event2 (event2) (pointer, no mouse)`, the receiver's media
       keys still work (volume keys show the indicator). Before, its Consumer Control device (`event2`, only
       `REL_HWHEEL`) was not taken. Cursor, air mouse, wireless mouse and the remote's keys were fine (2026-12-15).
