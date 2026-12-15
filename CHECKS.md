@@ -27,19 +27,6 @@ d60cc97, built and installed at 11:59.
       the keyboard).
 - [ ] The first volume key in an app shows the indicator without a long delay (Xwayland starts then).
 
-## Keys in apps (ac686e1)
-
-- [x] `install.sh` set up `/dev/uinput` for the proxy: `root:input`, mode 0660, module `uinput` loaded,
-      `70-clayfin-uinput.rules` and `modules-load.d/clayfin.conf` in place (seen 2026-12-14, 15:30).
-- [x] OK selects in YouTube (`KEY_SELECT` → `KEY_ENTER` through `tv --key-proxy`) (seen 2026-12-15).
-- [x] Back goes back inside YouTube (→ Escape), not in Chrome's history. A short press ended YouTube about
-      every second time until f953f84; since then six presses in a video, each `up` 6–12 ms after `down`,
-      YouTube stayed (seen 2026-12-15, 11:59).
-- [x] A long press of Back (`KEY_HOMEPAGE`) ends the app and Clayfin comes back.
-- [x] Power ends the app and the session: `session: quit (KEY_POWER)`, then the service `Deactivated
-      successfully` (seen 2026-12-15, 12:01).
-- [ ] After a remote that slept wakes up, its keys still reach the app (the proxy takes it over again).
-
 ## Mouse per app (3b59464)
 
 - [ ] With `--tv` and without `mouse:` in `apps.yml`, YouTube shows no cursor, also not in the middle of the
