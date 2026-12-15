@@ -162,7 +162,8 @@ fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
 }
 
 /// Previous and next on the remote and the buttons: first between chapters,
-/// before the first and after the last one to the neighbouring episode.
+/// with the start of the video as one (also without chapters), before it and
+/// after the last one to the neighbouring episode.
 fn jump(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     const video = playing orelse return;
     if (seek.chapterOrEpisode(video.chapters, if (to == .next) 1 else -1, position, duration)) return;

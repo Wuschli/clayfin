@@ -1,8 +1,8 @@
 # Open checks on the TV
 
 Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off once it was seen working
-there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 12:05: checkout at
-d60cc97, built and installed at 11:59.
+there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 12:45: checkout at
+9283807, built at 12:13 (caef124), installed at 12:41.
 
 ## Nothing left after a stop (c1b2d57)
 
@@ -15,19 +15,6 @@ d60cc97, built and installed at 11:59.
       11:35:41); quitting with Power too, the session of `tv` was removed and the picture went off.
 - [x] The next YouTube start is still logged in (Chrome could save its cookies before cage ended).
 - [ ] During a video, `sudo systemctl stop clayfin`: the position is kept in Jellyfin, as before.
-
-## Volume (52bbcae, abf0608)
-
-- [x] The remote's volume keys arrive (on `event6`, see `evtest`) and change the volume in Clayfin.
-- [x] PipeWire's default output is the HDMI output that mpv uses, so the keys change what is heard.
-- [x] An app starts at the volume last set in Clayfin, and Clayfin at the one last set in an app.
-- [x] In an app, the volume keys show Clayfin's indicator in the top right corner for 1.5 s (not in the top
-      left: cage 0.2 places such windows there, the overlay works around it).
-- [x] YouTube still reacts to the arrows and OK after the indicator was shown (the overlay must not take
-      the keyboard).
-- [ ] The first volume key in an app shows the indicator at once (0b01aa8): it took 1 to 2 s on
-      2026-12-15, as the overlay and Xwayland only started then. Now `journalctl _UID=1001` shows
-      `session: volume overlay ready on :0` (or another display) about a second after `session: starting`.
 
 ## Mouse per app (3b59464)
 
@@ -55,14 +42,14 @@ d60cc97, built and installed at 11:59.
       a single audio track has no such entry. The same on a show card that plays at once (e.g. "Recently
       Added in Shows"): the submenu's title names the episode, and that episode starts with the track.
 
-- [ ] Preview while seeking (this commit): `libjpeg62-turbo-dev` is installed (it was on 2026-12-14), so
+- [x] Preview while seeking (this commit): `libjpeg62-turbo-dev` is installed (it was on 2026-12-14), so
       the build finds `libjpeg`. Trickplay must be switched on for the library in Jellyfin and the images
       made (scheduled task "Generate Trickplay Images"). Then: Left/Right several times quickly shows a
       thumbnail with the time above the bar, and the video jumps once, 0.75 s after the last key. On a
       film with chapters: gaps in the bar, the chapter's name under the time, and Up/Down while the
       preview shows jump between chapters. A video without trickplay images shows only the time.
 
-- [ ] Control from the phone: in the Jellyfin app on the phone, "Play on" lists Clayfin (the host name
+- [x] Control from the phone: in the Jellyfin app on the phone, "Play on" lists Clayfin (the host name
       `media-pc`); playing a film there starts it on the TV with "Started by … on another device" at the top.
       Pause, seek, next episode, stop and the volume slider on the phone act on the TV, and the phone shows
       the position, the pause and the audio and subtitle tracks that play. Choosing another audio or subtitle
@@ -72,7 +59,7 @@ d60cc97, built and installed at 11:59.
 
 ## Known problem
 
-- [ ] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service
+- [x] After quitting Clayfin, the TV must not get an HDMI signal any more. Seen on 2026-12-13: service
       inactive, but DP-1 still `enabled` and `dpms=On`, although `ExecStopPost` ran `tv-hdmi-power.sh off`.
       Suspected: systemd resets the TTY afterwards, which unblanks the console. Needs `sudo` to test.
 
@@ -85,6 +72,9 @@ d60cc97, built and installed at 11:59.
 
 ## Previous and next (4ee9f92, 9f947bb)
 
+- [ ] In a video without chapters, the remote's previous key first goes back to the start (from 3 s on), and
+      only a press within the first 3 s goes to the previous episode (this commit; before, it went to the
+      previous episode at once).
 - [ ] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
       chapter), and after the last / before the first one to the next / previous episode.
 - [ ] An episode has "Previous episode" at the left end and "Next episode" at the right end of the buttons

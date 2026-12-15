@@ -48,11 +48,10 @@ fn neighbour(chapters: []const jellyfin.Chapter, step: i32, from: f64, duration:
 }
 
 /// Previous and next (`step` -1 or 1): a seek to the neighbouring chapter, which
-/// gathers like the others. Returns false if there is none in that direction
-/// (or no chapters at all): then the neighbouring episode is next. With
-/// chapters, the start of the video counts as one.
+/// gathers like the others. Returns false if there is none in that direction:
+/// then the neighbouring episode is next. The start of the video counts as a
+/// chapter, also in a video without any, so previous first goes back to it.
 pub fn chapterOrEpisode(chapters: []const jellyfin.Chapter, step: i32, position: f64, duration: f64) bool {
-    if (chapters.len == 0) return false;
     const from = target orelse position;
     if (step > 0) {
         for (chapters) |ch| {
