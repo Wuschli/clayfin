@@ -95,13 +95,19 @@ no_cursor() {
     printf '%s' "$dir"
 }
 
+# Does action $1 for the app with process group $2, for the key $3 ("KEY_BACK
+# held"); says which one ended the app.
 act() {
     case $1 in
     quit)
+        echo "session: quit ($3)"
         touch "$QUIT"
         end_app "$2"
         ;;
-    close) end_app "$2" ;;
+    close)
+        echo "session: close ($3)"
+        end_app "$2"
+        ;;
     volume_up | volume_down | mute) volume "$1" "$2" ;;
     esac
 }
@@ -145,7 +151,7 @@ handle_keys() {
         read -r "${timeout[@]}" line
         status=$?
         if ((status > 128)); then # held long enough
-            act "${HELD[$pending]}" "$app"
+            act "${HELD[$pending]}" "$app" "$pending held"
             pending=
             continue
         fi
@@ -153,18 +159,18 @@ handle_keys() {
         [[ $line =~ \((KEY_[A-Z0-9_]+)\),\ value\ ([012]) ]] || continue
         key=${BASH_REMATCH[1]}
         if [[ ${BASH_REMATCH[2]} == 2 ]]; then # held down: only the volume repeats
-            [[ ${TAP[$key]:-} == volume_* && $key != "$pending" ]] && act "${TAP[$key]}" "$app"
+            [[ ${TAP[$key]:-} == volume_* && $key != "$pending" ]] && act "${TAP[$key]}" "$app" "$key repeated"
         elif [[ ${BASH_REMATCH[2]} == 1 ]]; then
             pending=
             if [[ -n ${HELD[$key]:-} ]]; then
                 pending=$key
                 deadline=$((${EPOCHREALTIME/./} + HOLD_US))
             elif [[ -n ${TAP[$key]:-} ]]; then
-                act "${TAP[$key]}" "$app"
+                act "${TAP[$key]}" "$app" "$key"
             fi
         elif [[ $key == "$pending" ]]; then
             pending=
-            [[ -n ${TAP[$key]:-} ]] && act "${TAP[$key]}" "$app"
+            [[ -n ${TAP[$key]:-} ]] && act "${TAP[$key]}" "$app" "$key tapped"
         fi
     done
 }

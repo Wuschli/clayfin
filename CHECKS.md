@@ -34,6 +34,8 @@ dced75c, built at 11:23 (040fd13), installed at 11:35.
       No app was started since the install, so the items below are untested there.
 - [ ] OK selects in YouTube (`KEY_SELECT` → `KEY_ENTER` through `tv --key-proxy`).
 - [ ] Back goes back inside YouTube (→ Escape), not in Chrome's history.
+      On 2026-12-15 a single short press ended YouTube instead, without its exit prompt. `journalctl _UID=1001`
+      now names the key that ends an app (`session: close (KEY_BACK held)`, `(KEY_HOMEPAGE)`, …).
 - [ ] A long press of Back (`KEY_HOMEPAGE`) ends the app and Clayfin comes back.
 - [ ] Power ends the app and the session.
 - [ ] After a remote that slept wakes up, its keys still reach the app (the proxy takes it over again).
