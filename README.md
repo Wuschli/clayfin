@@ -32,6 +32,11 @@ How to use Clayfin is described in the user guide, [docs/usage.md](docs/usage.md
 library, menu, search, playback, volume, mouse, controller, control from other Jellyfin apps, apps such as
 YouTube, keys and remotes, and surround sound with an AV receiver.
 
+## Roadmap
+
+Open plans, what is done and the notes behind it: [docs/roadmap.md](docs/roadmap.md). An evaluation of
+Clayfin on the Xbox: [docs/xbox.md](docs/xbox.md).
+
 ## License
 
 Copyright (C) 2026 the Clayfin authors (see the AI note at the top).

@@ -16,3 +16,7 @@ zig-pkg/
 # Local test videos
 *.mp4
 *.mkv
+
+# Kept by the owner, not part of the repository
+/CHECKS.md
+/build_and_deploy.sh

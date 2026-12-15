@@ -67,9 +67,12 @@ or API key is in the history. What is in it is personal, not secret:
 
 - [ ] `CLAUDE.md`: keep out of the public repo, or keep only the general part (testing with a throwaway
   Jellyfin, the shim). The parts about the server and the git host go away (`media-pc` is already a neutral name and may stay).
-- [ ] `CHECKS.md`, `TODO.md`, `XBOX.md`: remove, or turn the open points into GitHub issues. Public plans can
+- [x] `CHECKS.md`, `TODO.md`, `XBOX.md`: remove, or turn the open points into GitHub issues. Public plans can
   stay in a short "Roadmap" section of the README.
-- [ ] `build_and_deploy.sh`: remove; the README describes the same steps.
+  Done: `CHECKS.md` stays with the owner, untracked (`.gitignore`); `TODO.md` and `XBOX.md` became
+  `docs/roadmap.md` and `docs/xbox.md`, linked from the README.
+- [x] `build_and_deploy.sh`: remove; `docs/setup.md` describes the same steps. Stays with the owner,
+  untracked (`.gitignore`).
 - [x] Example names: `alice, bob` or similar instead of `john-doe, anna` (also in the tests).
 
 ### Commit history

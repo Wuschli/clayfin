@@ -1,6 +1,24 @@
-# Next steps
+# Roadmap
 
-What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
+What is planned for Clayfin, what is done, and the notes behind it. This is the one list of plans; open
+points are added and ticked off here.
+
+Every point has to be tested on a TV. What is built but not yet confirmed there is tracked in a `CHECKS.md`
+in the project directory, which is kept locally only and is not part of the repository (`.gitignore`).
+
+## Open
+
+- [ ] HDMI-CEC: switch the TV on and off with Clayfin, and its input to the box. On hold until there is
+      hardware for it (see [HDMI-CEC](#hdmi-cec)).
+
+To evaluate:
+
+- Clayfin on Windows and Mac. The Xbox is evaluated in [xbox.md](xbox.md).
+- Settings of a user on the server (Jellyfin's DisplayPreferences), e.g. shows hidden from Next Up or a
+  hidden app, so they follow the user to another box. Not the apps themselves: a command from the server
+  could run anything on the box as `tv` (see [Profiles](#profiles)).
+
+## Done
 
 - [x] Buttons to skip the intro and the outro
 - [x] Option to start the next episode while the outro is running
@@ -37,8 +55,6 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] README: how to pass AC3, DTS and TrueHD through to an AV receiver (`audio-spdif` in `mpv.conf`).
 - [x] Display refresh rate that matches the video, e.g. 24 Hz for films (see the end).
 - [x] Forced subtitles in the language of the audio, when no full subtitles are chosen (see below).
-- [ ] On hold until there is hardware for it: HDMI-CEC, switch the TV on and off with Clayfin, and its
-      input to the box (see below).
 - [x] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
       buttons, magnifier, volume). From an icon font (Lucide built in), exchangeable in `config.yml`.
 
@@ -49,16 +65,11 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] QR code on the Quick Connect page that leads straight to Jellyfin's Quick Connect screen in the phone's
       browser (see below).
 
-To evaluate:
+## Design notes
 
-- Clayfin on Windows and Mac. (The Xbox is evaluated in `XBOX.md`.)
-- Settings of a user on the server (Jellyfin's DisplayPreferences), e.g. shows hidden from Next Up or a
-  hidden app, so they follow the user to another box. Not the apps themselves: a command from the server
-  could run anything on the box as `tv` (see "Profiles").
+How the features were planned, kept as background. Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
-Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
-
-## Default audio and subtitle tracks
+### Default audio and subtitle tracks
 
 A list of languages in `config.yml`, the first one available wins:
 
@@ -85,7 +96,7 @@ A list of languages in `config.yml`, the first one available wins:
   language of the audio (`forced_subtitles: on`, the default). Full subtitles chosen by the lists always win.
   Not when the phone chose the tracks, nor when subtitles are switched by hand during playback.
 
-## Quick Connect
+### Quick Connect
 
 `config.yml` then only needs `server:`. Without `username` and `password`, Clayfin logs in with Quick Connect;
 there is no other way to log in (no on-screen form for name and password).
@@ -102,7 +113,7 @@ there is no other way to log in (no on-screen form for name and password).
   dashboard (General → Quick Connect).
 - A login in `config.yml` still works as now and wins over a stored token.
 
-## Start with another audio track
+### Start with another audio track
 
 In the context menu of a video (where "Play from the beginning", "Reset progress" … are), an entry
 "Audio track…" opens a submenu instead of making the menu longer:
@@ -121,7 +132,7 @@ In the context menu of a video (where "Play from the beginning", "Reset progress
   when they are there (after "Play from the beginning"), and the highlighted entry stays the same.
 - Maybe the same for subtitles later, as a second entry.
 
-## Preview pictures and chapters
+### Preview pictures and chapters
 
 Finding a place in a video is the hardest part with a remote; a picture above the bar shows where a seek lands.
 
@@ -134,7 +145,7 @@ Finding a place in a video is the hardest part with a remote; a picture above th
   10.11), the chapter's name below the time, and Up/Down jump to the next or previous chapter while a seek
   gathers (0.75 s after the last key). Outside of that, Up/Down keep their meaning.
 
-## Control from the phone
+### Control from the phone
 
 Clayfin as a session that the Jellyfin apps can control, like Jellyfin Desktop: in the phone app "Play on" →
 Clayfin, then pause, seek and volume from there.
@@ -154,7 +165,7 @@ Clayfin, then pause, seek and volume from there.
   and the reports carry them back with volume and mute; pause, seek, track and volume changes are reported
   at once. `PlayNext`/`PlayLast` (a queue) are not supported; `MediaSourceId` is ignored (first source).
 
-## Profiles
+### Profiles
 
 Like YouTube on a TV: a page "Who is watching?" with the profiles added on this box, and a way to switch.
 
@@ -194,7 +205,7 @@ its own list of profiles instead of asking the server for users.
   Jellyfin keeps one token per user and device: a login of the same user from `config.yml` (or a second
   Quick Connect) ends the profile's token, which then is removed at the next request.
 
-## Apps per profile
+### Apps per profile
 
 - `users: alice, bob` for an app in `apps.yml`: only these profiles see it (Jellyfin user names, case
   ignored). Without it every profile sees it.
@@ -212,7 +223,7 @@ its own list of profiles instead of asking the server for users.
   `deploy/session.sh` is unchanged. The user's name comes with the start page (`/Users/{id}`); with an empty
   name `{user}` is the id. Other `{…}` stay as they are (`${HOME}` works).
 
-## QR code for Quick Connect
+### QR code for Quick Connect
 
 Typing the address and finding Settings → Quick Connect on the phone is the slow part of adding a profile.
 
@@ -229,7 +240,7 @@ Typing the address and finding Settings → Quick Connect on the phone is the sl
 - Not known: whether older servers (before 10.9) take `?code=`, and whether the Jellyfin apps on Android/iOS
   open such a link themselves (they likely leave it to the browser).
 
-## HDMI-CEC
+### HDMI-CEC
 
 On hold (2026-12-14): no machine can do CEC yet. media-pc (i915) has the TV on DP-1
 through an active DP→HDMI adapter that does not pass CEC on: no `/dev/cec*`, although
@@ -246,7 +257,7 @@ support CEC (on Intel often only with an adapter such as Pulse-Eight's; to find 
 - Optional: the keys of the TV's own remote arrive as CEC key presses and could act like the other remote.
 - Setting in `config.yml` (`cec: on|off`), because some TVs switch their input at the wrong moment.
 
-## Pause screen
+### Pause screen
 
 - On pause: the title (series, season and episode), the clock, the time the video would end at
   ("ends at 22:41") and the remaining time, quietly at the top, without the controls.
@@ -261,7 +272,7 @@ support CEC (on Intel often only with an adapter such as Pulse-Eight's; to find 
 - Before the start: below the selected cover (start page, lists, search) "1 h 52 min · ends at 22:41",
   from `RunTimeTicks`; for a started video the remaining time and its end time.
 
-## Wake-on-LAN
+### Wake-on-LAN
 
 Server: if the server does not answer at startup, send a magic packet and wait (with a message "Waking up the
 server …") before showing the error. `server_mac: aa:bb:cc:dd:ee:ff` in `config.yml`; without it as now.
@@ -279,19 +290,19 @@ behind a shown start page do not wake it. The TV is woken once per session: `dep
 `CLAYFIN_AFTER_APP` when Clayfin comes back from an app, which then sends nothing. Not handled: a server behind
 a router that drops packets silently would make the first connect hang (about 2 minutes) before the packet.
 
-## Starting other apps
+### Starting other apps
 
 Goal: from the start page, open apps such as YouTube that run fullscreen in their own Wayland kiosk
 compositor (cage), and come back to Clayfin with the remote afterwards.
 
-### What the user sees
+#### What the user sees
 
 - A row "Apps" on the start page, below My Media, with one card per app (name, optional image).
 - Select starts the app. Clayfin disappears, the app shows up after a few seconds.
 - A key on the remote ("Home", configurable) leaves the app and brings Clayfin back to its start page.
 - The power key still turns everything off, also while an app runs.
 
-### Configuration
+#### Configuration
 
 A file `/etc/clayfin/apps.yml` (`--apps FILE`, default `apps.yml`); no file means no row:
 
@@ -302,7 +313,7 @@ A file `/etc/clayfin/apps.yml` (`--apps FILE`, default `apps.yml`); no file mean
 
 The command runs as user `tv`, with the environment of the service (`XDG_RUNTIME_DIR`, PipeWire).
 
-### Handing over the screen
+#### Handing over the screen
 
 Clayfin uses DRM directly, and so does cage, so only one of them may run at a time. Instead of
 switching back and forth while both run, Clayfin quits and a small launcher runs the app:
@@ -314,7 +325,7 @@ switching back and forth while both run, Clayfin quits and a small launcher runs
   does not stop between Clayfin and the app (the screen stays on, no `screen-off.sh`).
 - Same user, same session and TTY as now: no polkit rules, no extra services.
 
-### Leaving the app
+#### Leaving the app
 
 The app gets all keys, so the way back has to be outside of it:
 
@@ -323,7 +334,7 @@ The app gets all keys, so the way back has to be outside of it:
 - The key is set in `apps.yml` (`exit_key: KEY_HOMEPAGE`), with the same names as in `keys.yml`.
 - When the app ends by itself or crashes, Clayfin comes back as well.
 
-### To find out first
+#### To find out first
 
 - Which key on the remote is free and suitable for "Home" (`evtest`).
 - Whether youtube.com/tv works in Chrome without a TV user agent, or which flag it needs, and whether the
@@ -332,12 +343,12 @@ The app gets all keys, so the way back has to be outside of it:
 - How long Clayfin takes to come back, and whether it should return to the page it left instead of the
   start page.
 
-### Testing
+#### Testing
 
 Locally with cage nested in a window (cage runs as a Wayland client) and a harmless command such as
 `foot`, against the throwaway Jellyfin. Only the final check happens on media-pc, done by the user.
 
-## Display refresh rate
+### Display refresh rate
 
 Films run at 23.976 fps; at 60 Hz every fourth frame is shown longer, which makes slow pans judder. Kodi
 switches the display mode to match ("adjust display refresh rate").
