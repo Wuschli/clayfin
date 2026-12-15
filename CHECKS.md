@@ -12,7 +12,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] Orphaned `cage` processes from the old `tv-kiosk.service` (Dec 12) still run on 2026-12-15 (8 of them,
       user `tv`, two with the old Chrome kiosk); end them or reboot.
 
-## Nothing left after a stop (this commit)
+## Nothing left after a stop (c1b2d57)
 
 - [ ] `install.sh` put `/etc/systemd/logind.conf.d/clayfin.conf` in place and reloaded logind:
       `systemd-analyze cat-config systemd/logind.conf | grep Kill` shows `KillUserProcesses=yes`, `KillOnlyUsers=tv`.
