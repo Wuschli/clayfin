@@ -19,7 +19,7 @@ TTYReset=yes
 TTYVTDisallocate=yes
 
 Environment=LD_LIBRARY_PATH=/opt/clayfin/lib
-ExecStartPre=-+/usr/local/bin/tv-hdmi-power.sh on
+ExecStartPre=-+/opt/clayfin/bin/hdmi-power.sh on
 ExecStartPre=+/usr/bin/chvt 7
 # Runs Clayfin, and in between the apps chosen in it.
 ExecStart=/opt/clayfin/bin/session.sh --drm --tv --config /etc/clayfin/config.yml --keys /etc/clayfin/keys.yml --mpv-config /etc/clayfin/mpv.conf --apps /etc/clayfin/apps.yml

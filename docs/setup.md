@@ -13,7 +13,8 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
          libdisplay-info-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
          libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
          libswresample-dev libswscale-dev libass-dev libfreetype-dev \
-         libfontconfig-dev libx11-dev libxext-dev libjpeg62-turbo-dev xwayland
+         libfontconfig-dev libx11-dev libxext-dev libjpeg62-turbo-dev xwayland \
+         libdrm-tests
 
 2. Build SDL (Debian's is too old) and libmpv (the submodule `mpv`, at PR #18607: gpu-next in the render
    API). Run `./build-mpv.sh` again whenever mpv changes:
@@ -60,8 +61,29 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
    - `clayfin-power.service` starts it with the power key of the remote; `quit: [Q, Power]` in `keys.yml`
      ends it.
    - Also installs `deploy/logind-clayfin.conf` and `deploy/70-clayfin-uinput.rules` (see [Apps](usage.md#apps)).
+   - Switches the TV's signal off when Clayfin stops (see [The TV's signal](#the-tvs-signal)).
 
-Updating mpv (the submodule):
+## The TV's signal
+
+When Clayfin stops, `hdmi-power.sh off` switches the signal to the TV off, so that the TV goes to standby or
+shows "no signal" instead of a black console; `hdmi-power.sh on` switches it on again before Clayfin starts.
+`clayfin.service` runs it (through `screen-off.sh`, 2 s after the stop, as systemd resets the console first).
+
+- How: the output's DPMS property is set to off with `modetest` (package `libdrm-tests`), and the console
+  and framebuffer are blanked, as they would switch the picture on again.
+- Optional: without `modetest` it does nothing and says so in the log
+  (`journalctl -u clayfin -u clayfin-screen-off`).
+- The output is the first connected one in `/sys/class/drm`, the driver that of its card. Settings, all
+  optional, in `/etc/clayfin/hdmi-power.conf`:
+
+      HDMI_POWER=off        # do nothing
+      CONNECTOR=HDMI-A-1    # the TV's output, as in /sys/class/drm/card*-NAME
+
+- By hand, as root: `/opt/clayfin/bin/hdmi-power.sh off` (or `on`) while Clayfin is stopped.
+
+## Updating mpv
+
+The submodule:
 
     git -C mpv fetch origin pull/18607/head    # or: master, once the PR is merged
     git -C mpv checkout FETCH_HEAD

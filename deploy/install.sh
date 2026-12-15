@@ -6,7 +6,8 @@ set -eu
 [ -x zig-out/bin/clayfin ] || { echo "build first" >&2; exit 1; }
 
 install -d /opt/clayfin/bin /opt/clayfin/lib
-install -m 755 zig-out/bin/clayfin deploy/power-key.sh deploy/screen-off.sh deploy/session.sh /opt/clayfin/bin/
+install -m 755 zig-out/bin/clayfin deploy/hdmi-power.sh deploy/power-key.sh deploy/screen-off.sh deploy/session.sh \
+    /opt/clayfin/bin/
 # Replaces the files instead of writing into them: a running Clayfin still uses
 # the old ones and would crash.
 cp -P --remove-destination mpv-next/lib/*.so* /opt/clayfin/lib/

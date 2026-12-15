@@ -6,4 +6,4 @@
 case "$(systemctl is-active clayfin.service)" in
 active | activating | reloading) exit 0 ;;
 esac
-exec /usr/local/bin/tv-hdmi-power.sh off
+exec /opt/clayfin/bin/hdmi-power.sh off

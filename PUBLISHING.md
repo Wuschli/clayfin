@@ -110,9 +110,11 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 
 ### The installation assumes this one machine
 
-- [ ] `clayfin.service` calls `/usr/local/bin/tv-hdmi-power.sh`, and `deploy/screen-off.sh` executes it,
+- [x] `clayfin.service` calls `/usr/local/bin/tv-hdmi-power.sh`, and `deploy/screen-off.sh` executes it,
   but the script is not in the repository. Ship it (or a generic version) in `deploy/`, or make the call
   optional and explain it.
+  Done: a generic `deploy/hdmi-power.sh` (finds the output and driver itself, needs `modetest`, does nothing
+  without it, settings in `/etc/clayfin/hdmi-power.conf`), documented in `docs/setup.md`.
 - [ ] `Conflicts=tv-kiosk.service` refers to an own, older service: remove.
 - [ ] The user `tv` is expected but never created. `install.sh` (or the README) needs `useradd` and the
   groups (`video`, `render`, `input`, `audio`), or the user name becomes a setting.
