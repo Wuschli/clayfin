@@ -4,11 +4,6 @@ Built and tested locally, but not yet confirmed on `media-pc`. Tick an item off 
 there, and remove it when the whole section is done. State of media-pc on 2026-12-15, 12:45: checkout at
 9283807, built at 12:13 (caef124), installed at 12:41.
 
-## Mouse per app (3b59464)
-
-- [ ] `mouse: on` for an app gives it mouse and cursor.
-      Cursor, air mouse, wireless mouse and the remote's keys with the mice taken were fine (2026-12-15).
-
 ## Surround sound (README, d408ed4)
 
 - [ ] Only for passthrough: `install.sh` keeps `/etc/clayfin/mpv.conf`, so the new line from the repo's
