@@ -21,6 +21,9 @@ pub const Config = struct {
     /// Paused or on the start page, the picture dims after this many minutes
     /// without a key. 0: never.
     dim_after: u32 = 5,
+    /// In an episode's last this many seconds, "Next episode" shows as in the
+    /// credits, also without them. 0: only in the credits.
+    next_episode_before: u32 = 30,
     /// Woken with Wake-on-LAN when it does not answer.
     server_mac: ?wol.Mac = null,
     /// Woken with Wake-on-LAN when Clayfin starts.
@@ -144,6 +147,11 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
                 return error.InvalidConfig;
             };
             config.dim_after = minutes;
+        } else if (std.mem.eql(u8, key, "next_episode_before")) {
+            config.next_episode_before = if (std.mem.eql(u8, v, "off")) 0 else std.fmt.parseInt(u32, std.mem.trimEnd(u8, std.mem.trimEnd(u8, v, "s"), " "), 10) catch {
+                std.log.err("config line {d}: 'next_episode_before' takes seconds, e.g. 30, or off", .{number});
+                return error.InvalidConfig;
+            };
         } else if (std.mem.eql(u8, key, "server_mac") or std.mem.eql(u8, key, "tv_mac")) {
             const mac = wol.parseMac(v) orelse {
                 std.log.err("config line {d}: '{s}' takes a MAC address, e.g. aa:bb:cc:dd:ee:ff", .{ number, key });
@@ -205,6 +213,7 @@ test parse {
         \\server_mac: aa:bb:cc:dd:ee:ff  # NAS
         \\refresh_rate: match
         \\refresh_rate_wait: 5 s
+        \\next_episode_before: 45 s
         \\icon_font: /usr/share/fonts/symbols.ttf
         \\icons:
         \\  play: play_arrow
@@ -229,6 +238,7 @@ test parse {
     try std.testing.expect(config.tv_mac == null);
     try std.testing.expect(config.match_refresh_rate);
     try std.testing.expectEqual(5, config.refresh_rate_wait);
+    try std.testing.expectEqual(45, config.next_episode_before);
     try std.testing.expectEqualStrings("/usr/share/fonts/symbols.ttf", config.icon_font);
     try std.testing.expectEqual(2, config.icons.len);
     try std.testing.expectEqual(.play, config.icons[0].icon);
@@ -242,6 +252,8 @@ test parse {
     try std.testing.expectEqualStrings("", quick.icon_font);
     try std.testing.expectEqual(0, quick.icons.len);
     try std.testing.expect(!quick.match_refresh_rate);
+    try std.testing.expectEqual(30, quick.next_episode_before);
+    try std.testing.expectEqual(0, (try parse(arena.allocator(), "server: http://jf\nnext_episode_before: off\n")).next_episode_before);
     try std.testing.expect(!(try parse(arena.allocator(), "server: http://jf\nrefresh_rate: fixed\n")).match_refresh_rate);
     try std.testing.expectEqual(0, (try parse(arena.allocator(), "server: http://jf\ndim_after: off\n")).dim_after);
     try std.testing.expectEqualStrings("", value(" # only a comment"));

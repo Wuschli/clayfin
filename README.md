@@ -144,6 +144,11 @@ remains if something follows them, such as a scene or a preview.
 Otherwise, while the controls are hidden, select presses the skip button; with the controls, Up from the
 progress bar reaches it. This needs a plugin on the server that finds these parts, such as Intro Skipper
 (Jellyfin 10.10 or newer).
+"Next episode" also shows like this in the last 30 seconds of an episode without credits, e.g. without
+such a plugin. Another time, or `off` for the credits only:
+
+    next_episode_before: 45  # seconds
+
 The volume keys change the volume of the system: PipeWire's default output, through `wpctl` (from WirePlumber),
 in steps of 5 up to 100%. PipeWire remembers it, and apps play at the same volume. mpv itself stays at 100.
 Without PipeWire, Clayfin changes mpv's volume instead and remembers it in `~/.local/state/clayfin/volume`;

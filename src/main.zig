@@ -29,12 +29,12 @@ const Action = keymap.Action;
 
 /// `offers` are the buttons above the bar, which skip an intro or the credits.
 const Row = enum { offers, bar, buttons };
-/// In the credits, the button for the next episode is offered instead.
+/// In the credits and the last seconds, the button for the next episode is offered instead.
 const Offer = enum { skip };
 const Button = enum { previous_episode, previous, play, next, stop, audio, subtitles, next_episode };
 var row: Row = .bar;
 var selected: Button = .play;
-/// Leaves the credits for the next episode, so this one counts as watched.
+/// Leaves the credits or the last seconds for the next episode, so this one counts as watched.
 var finished = false;
 var paused = false;
 var idle = true;
@@ -156,7 +156,7 @@ fn moveFocus(step: i32) void {
 fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     const video = playing orelse return;
     queued = (if (to == .next) video.next else video.previous) orelse return;
-    if (to == .next and inCredits()) finished = true;
+    if (to == .next and nearEnd()) finished = true;
     seek.cancel();
     command(mpv, &.{"stop"});
 }
@@ -186,11 +186,14 @@ fn skippable() ?jellyfin.Segment {
     return found;
 }
 
-/// From the start of the credits on.
-fn inCredits() bool {
+/// From the start of the credits on, and in the last `next_episode_before`
+/// seconds also without them: the next episode is offered.
+fn nearEnd() bool {
     if (idle) return false;
     const video = playing orelse return false;
     if (video.next == null) return false;
+    const before: f64 = @floatFromInt(settings.next_episode_before);
+    if (before > 0 and duration > before and position >= duration - before) return true;
     for (video.segments) |segment| {
         if (segment.kind == .outro and position >= segment.start) return true;
     }
@@ -350,7 +353,7 @@ fn showOverlay() bool {
     if (overlay) return false;
     overlay = true;
     selected = .play;
-    if (inCredits()) {
+    if (nearEnd()) {
         // The next episode is what most want; select starts it right away.
         row = .buttons;
         selected = .next_episode;
@@ -717,7 +720,7 @@ fn drawOffers(w: f32, s: f32) void {
         };
         // Without the controls select presses it, so it is focused then as well,
         // unless select starts the next episode.
-        const focused = if (overlay) row == .offers else !inCredits();
+        const focused = if (overlay) row == .offers else !nearEnd();
         const target: mouse.Target = .{ .offer = @intFromEnum(o) };
         var d = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
         d.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
@@ -732,7 +735,7 @@ fn drawOffers(w: f32, s: f32) void {
 }
 
 /// A line of width `w`: the episodes at its edges, the others centred. Without
-/// the controls only the next episode, in the credits.
+/// the controls only the next episode, in the credits and the last seconds.
 fn drawButtons(w: f32, s: f32) void {
     var line = ui.box(w, 52 * s, ui.none, 0);
     line.layout.childAlignment.x = c.CLAY_ALIGN_X_CENTER;
@@ -741,7 +744,7 @@ fn drawButtons(w: f32, s: f32) void {
     defer ui.close();
     for (std.enums.values(Button)) |button| {
         if (!available(button)) continue;
-        if (!overlay and (button != .next_episode or !inCredits())) continue;
+        if (!overlay and (button != .next_episode or !nearEnd())) continue;
         drawButton(button, s);
     }
 }
@@ -765,7 +768,7 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
     pause.beginFrame();
     if (idle) {
         browser.layout(w, h);
-    } else if (overlay or anyOffer() or inCredits()) {
+    } else if (overlay or anyOffer() or nearEnd()) {
         const s = h / 720; // same proportions on every screen
         const side: u16 = @intFromFloat(64 * s);
         const edge: u16 = @intFromFloat(48 * s);
