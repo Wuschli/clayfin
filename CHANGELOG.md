@@ -9,7 +9,9 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
 
 ## Unreleased
 
-The first public release, to become 0.1.0.
+## 0.1.0 (2026-12-15)
+
+The first public release.
 
 - Runs on DRM/KMS without a desktop as a systemd service, or in a window; plays through libmpv's gpu-next
   renderer (mpv pull request #18607) with VA-API hardware decoding and HDR tone mapping.

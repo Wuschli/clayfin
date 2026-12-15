@@ -59,7 +59,7 @@ Work happens on `main`. Commit and push only after the user agreed:
 
     git push origin HEAD:main
 
-`origin` is the public repository on GitHub (github.com/Wuschli/clayfin); the user's own git host is the
+`origin` is the public repository on GitHub (`git@github.com:Wuschli/clayfin.git`); the user's own git host is the
 remote `selfhosted`, pushed to only when the user asks.
 
 If the git remote answers slowly, wait instead of starting a second push, and check whether the push already arrived (`git fetch`, then compare `origin/main` with `HEAD`).
