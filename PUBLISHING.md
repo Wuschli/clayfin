@@ -20,7 +20,10 @@ Yes, with modest expectations.
 ## Decided
 
 - **Name: Clayfin.** It comes from the Clay UI library, and it also fits a client that can be shaped:
-  apps on the start page, keys, profiles.
+  apps on the start page, keys, profiles. An AI finance product of the same name exists; it is in another
+  field, so the name stays (searches find it as "clayfin jellyfin"). Considered and dropped: Jellyclay
+  ("Jelly-" at the front reads like an official Jellyfin product), Tellyfin (taken by another TV client),
+  Couchfin, Kilnfin.
 - **License: GPL-3.0-or-later.** Nobody can take the code into a closed, proprietary product; changed
   versions that are passed on stay open. (Selling it remains allowed, as with any GPL software, but only
   with the source.) It also matches libmpv, which is built with its GPL features, so every binary is GPL
@@ -38,14 +41,14 @@ Yes, with modest expectations.
 - [x] The note on AI generation near the top of the README (right below the first sentence, not in a
   footnote): written by Claude through Claude Code, directed, tested and used daily by the owner. The
   `Co-Authored-By: Claude` lines in the commits already show it in the history.
-- [ ] Be aware: in some countries (for example the USA) purely AI-generated work may not be protected by
+- [x] Be aware: in some countries (for example the USA) purely AI-generated work may not be protected by
   copyright, so the GPL may be harder to enforce than for code written by people. It does not change the
   decision, but the README should not promise more than that.
-- [ ] Third-party parts in `vendor/` are covered: Clay (zlib, in the header), Lucide (ISC,
+- [x] Third-party parts in `vendor/` are covered: Clay (zlib, in the header), Lucide (ISC,
   `vendor/lucide/LICENSE`). Name them in the README under "Credits", together with mpv, libplacebo, SDL,
   FreeType and libjpeg; Clay also as the origin of the name.
-- [ ] "Jellyfin" may be named ("a client for Jellyfin"), the Jellyfin logo should not be used.
-  Check that "Clayfin" is not taken on GitHub.
+- [x] "Jellyfin" may be named ("a client for Jellyfin"), the Jellyfin logo should not be used.
+  "Clayfin" is not taken on GitHub in any notable way (checked 2026-12-15).
 
 ### Personal information in the files
 
