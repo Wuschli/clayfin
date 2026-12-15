@@ -180,7 +180,7 @@ its history, and Home reaches only the script. Further keys can send other keys 
 entirely. For this the script runs `tv --key-proxy`, which takes over the keyboards and passes their keys on
 through virtual keyboards (`/dev/uinput`, made usable for the group `input` by `deploy/70-clayfin-uinput.rules`).
 An app has the mouse when Clayfin has it, so with `--tv` it gets none: the key proxy also takes over the
-mice and touchpads and passes on only their keys, and the script gives the app a cursor theme whose cursor
+mice, touchpads and wheels and passes on only their keys, and the script gives the app a cursor theme whose cursor
 is invisible (`XCURSOR_PATH`), as cage draws a cursor as long as a mouse exists. An indented `mouse: on` or
 `mouse: off` decides it per app, as for a browser that should have the mouse on the TV.
 Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.

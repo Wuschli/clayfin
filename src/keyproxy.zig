@@ -7,8 +7,9 @@
 //! On stdout it writes the keys as they were pressed, in the form of evtest,
 //! for the script's key watcher. Keyboards that come back (a remote waking up)
 //! are taken over again. Without access to /dev/uinput it only reports keys.
-//! With `--no-mouse` it also takes the mice and touchpads (the remote's air
-//! mouse as well) and passes on only their keys, so the app gets no pointer.
+//! With `--no-mouse` it also takes the mice, touchpads and wheels (the remote's
+//! air mouse as well) and passes on only their keys, so the app gets no pointer
+//! and nothing scrolls.
 const std = @import("std");
 const linux = std.os.linux;
 const IOCTL = linux.IOCTL;
@@ -20,6 +21,11 @@ const EV_ABS = 3;
 const KEY_CNT = 0x300;
 const REL_CNT = 0x10;
 const REL_X = 0;
+const REL_Y = 1;
+const REL_HWHEEL = 6;
+const REL_WHEEL = 8;
+const REL_WHEEL_HI_RES = 11;
+const REL_HWHEEL_HI_RES = 12;
 const ABS_X = 0;
 const BTN_LEFT = 0x110;
 const BTN_TOUCH = 0x14a;
@@ -253,17 +259,29 @@ fn own(fd: i32) bool {
     return std.mem.eql(u8, std.mem.sliceTo(&name, 0), label);
 }
 
-/// Whether the device moves a pointer: a mouse, touchpad or touch screen.
+/// Whether the device moves a pointer or scrolls: a mouse, touchpad or touch
+/// screen, or a wheel on its own (the tilt wheel of a mouse can be part of its
+/// receiver's media keys).
 fn pointer(fd: i32) bool {
     var rels: [KEY_CNT / 8]u8 = @splat(0);
     _ = linux.ioctl(fd, EVIOCGBIT(EV_REL), @intFromPtr(&rels));
-    if (rels[REL_X / 8] >> REL_X % 8 & 1 != 0) return true;
     var abs: [KEY_CNT / 8]u8 = @splat(0);
     _ = linux.ioctl(fd, EVIOCGBIT(EV_ABS), @intFromPtr(&abs));
     var keys: [KEY_CNT / 8]u8 = @splat(0);
     _ = linux.ioctl(fd, EVIOCGBIT(EV_KEY), @intFromPtr(&keys));
-    const touch = keys[BTN_TOUCH / 8] >> BTN_TOUCH % 8 & 1 != 0 or keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1 != 0;
-    return abs[ABS_X / 8] >> ABS_X % 8 & 1 != 0 and touch;
+    return isPointer(&rels, &abs, &keys);
+}
+
+fn isPointer(rels: []const u8, abs: []const u8, keys: []const u8) bool {
+    const has = struct {
+        fn f(bits: []const u8, code: usize) bool {
+            return bits[code / 8] >> @intCast(code % 8) & 1 != 0;
+        }
+    }.f;
+    for ([_]usize{ REL_X, REL_Y, REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES }) |code| {
+        if (has(rels, code)) return true;
+    }
+    return has(abs, ABS_X) and (has(keys, BTN_TOUCH) or has(keys, BTN_LEFT));
 }
 
 /// A virtual keyboard with the keys and wheels of `fd`, and the keys they
@@ -390,6 +408,27 @@ test parseMap {
     try std.testing.expectEqual(14, map[158]);
     try std.testing.expectEqual(0, map[172]);
     try std.testing.expectEqual(103, map[103]);
+}
+
+test isPointer {
+    const none: [KEY_CNT / 8]u8 = @splat(0);
+    var rels = none;
+    // A receiver's media keys with a tilt wheel (REL_HWHEEL, REL_HWHEEL_HI_RES).
+    rels[0] = 0x40;
+    rels[1] = 0x10;
+    try std.testing.expect(isPointer(&rels, &none, &none));
+    rels = none;
+    rels[0] = 0x03; // a mouse
+    try std.testing.expect(isPointer(&rels, &none, &none));
+    // A joystick-like hat (ABS_HAT0X) and ABS_X without buttons: no pointer.
+    var abs = none;
+    abs[2] = 0x01;
+    abs[0] = 0x01;
+    try std.testing.expect(!isPointer(&none, &abs, &none));
+    var keys = none;
+    keys[BTN_TOUCH / 8] |= 1 << (BTN_TOUCH % 8);
+    try std.testing.expect(isPointer(&none, &abs, &keys));
+    try std.testing.expect(!isPointer(&none, &none, &none));
 }
 
 test pointerKey {

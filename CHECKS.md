@@ -29,12 +29,10 @@ d60cc97, built and installed at 11:59.
 
 ## Mouse per app (3b59464)
 
-- [ ] With `--tv` and without `mouse:` in `apps.yml`, YouTube shows no cursor, also not in the middle of the
-      screen right after the start (cage gets an invisible cursor theme through `XCURSOR_PATH`).
-- [ ] Moving the remote's air mouse (its device `…-if02-event-mouse`) and the mouse of a wireless USB
-      receiver (`event1`) does nothing in YouTube, no cursor appears, and clicks do nothing.
-- [ ] The remote's keys still reach YouTube while the proxy holds the mice (`journalctl _UID=1001` shows
-      `key-proxy: … (pointer, no mouse)` for each mouse).
+- [ ] The tilt wheel of the wireless mouse scrolls nothing in YouTube (this commit, needs a build):
+      `journalctl _UID=1001` shows `key-proxy: event2 (event2) (pointer, no mouse)`, the receiver's media
+      keys still work (volume keys show the indicator). Before, its Consumer Control device (`event2`, only
+      `REL_HWHEEL`) was not taken. Cursor, air mouse, wireless mouse and the remote's keys were fine (2026-12-15).
 - [ ] `mouse: on` for an app gives it mouse and cursor.
 
 ## Not yet on media-pc
