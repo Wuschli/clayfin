@@ -44,6 +44,19 @@ fn writeAs(io: std.Io, name: []const u8, data: []const u8, permissions: std.Io.F
     return true;
 }
 
+/// Gives the file another name, if there is one.
+pub fn rename(io: std.Io, from: []const u8, to: []const u8) void {
+    const dir = directory orelse return;
+    var from_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var to_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const old = std.fmt.bufPrint(&from_buf, "{s}/{s}", .{ dir, from }) catch return;
+    const new = std.fmt.bufPrint(&to_buf, "{s}/{s}", .{ dir, to }) catch return;
+    const cwd = std.Io.Dir.cwd();
+    cwd.rename(old, cwd, new, io) catch |err| {
+        if (err != error.FileNotFound) std.log.warn("{s}: {t}", .{ old, err });
+    };
+}
+
 /// Deletes the file, if there is one.
 pub fn remove(io: std.Io, name: []const u8) void {
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;

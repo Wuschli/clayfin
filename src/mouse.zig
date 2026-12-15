@@ -10,6 +10,10 @@ pub const Target = union(enum) {
     /// Scrolls a row of the start page.
     shift: struct { row: usize, forward: bool },
     search,
+    /// The picture of the profile on the start page.
+    profiles,
+    /// On the page "Who is watching?"; after the profiles, the card that adds one.
+    profile: usize,
     back,
     retry,
     /// In a list or the search results.

@@ -254,6 +254,13 @@ pub const Remote = struct {
         self.task = null;
     }
 
+    /// Connects again, e.g. as another user.
+    pub fn restart(self: *Remote) void {
+        self.stop();
+        self.quitting.store(false, .release);
+        self.start();
+    }
+
     /// The next command, in the order they came.
     pub fn take(self: *Remote) ?Command {
         self.mutex.lockUncancelable(self.io);
@@ -293,8 +300,9 @@ pub const Remote = struct {
     fn session(self: *Remote, last_error: *?anyerror) bool {
         self.connect(last_error) catch |err| {
             if (self.quitting.load(.acquire)) return false;
-            // Before the login there is nothing to connect to yet.
-            if (err == error.NoLogin) return false;
+            // Before the login there is nothing to connect to yet, nor while
+            // no profile is chosen.
+            if (err == error.NoLogin or err == error.ProfileNeeded or err == error.QuickConnectNeeded) return false;
             if (last_error.* == null or last_error.*.? != err) std.log.warn("remote: {t}, trying again", .{err});
             last_error.* = err;
             return false;

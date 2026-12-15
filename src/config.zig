@@ -9,6 +9,8 @@ pub const Config = struct {
     /// Empty: log in with Quick Connect.
     username: []const u8 = "",
     password: []const u8 = "",
+    /// Which profile starts, without a login here.
+    profile: Profile = .ask,
     /// Preferred languages of the audio track, the first available wins.
     audio: []const []const u8 = &.{},
     /// The same for subtitles; `none` means without.
@@ -46,6 +48,10 @@ pub const Config = struct {
         return self.subtitles;
     }
 };
+
+/// `profile: ask` shows "Who is watching?" at each start (with more than one
+/// profile), `last` starts the one used last, anything else is a user name.
+pub const Profile = union(enum) { ask, last, named: []const u8 };
 
 pub const SubtitlesFor = struct { audio: []const u8, subtitles: []const []const u8 };
 
@@ -122,6 +128,11 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
             config.username = v;
         } else if (std.mem.eql(u8, key, "password")) {
             config.password = v;
+        } else if (std.mem.eql(u8, key, "profile")) {
+            config.profile = if (v.len == 0) {
+                std.log.err("config line {d}: 'profile' takes ask, last or a user name", .{number});
+                return error.InvalidConfig;
+            } else if (std.mem.eql(u8, v, "ask")) .ask else if (std.mem.eql(u8, v, "last")) .last else .{ .named = v };
         } else if (std.mem.eql(u8, key, "audio")) {
             config.audio = try list(arena, v, number);
         } else if (std.mem.eql(u8, key, "subtitles")) {
@@ -215,6 +226,7 @@ test parse {
         \\refresh_rate_wait: 5 s
         \\next_episode_before: 45 s
         \\icon_font: /usr/share/fonts/symbols.ttf
+        \\profile: Anna Maria
         \\icons:
         \\  play: play_arrow
         \\  search: U+E8B6
@@ -240,6 +252,7 @@ test parse {
     try std.testing.expectEqual(5, config.refresh_rate_wait);
     try std.testing.expectEqual(45, config.next_episode_before);
     try std.testing.expectEqualStrings("/usr/share/fonts/symbols.ttf", config.icon_font);
+    try std.testing.expectEqualStrings("Anna Maria", config.profile.named);
     try std.testing.expectEqual(2, config.icons.len);
     try std.testing.expectEqual(.play, config.icons[0].icon);
     try std.testing.expectEqualStrings("play_arrow", config.icons[0].glyph.name);
@@ -251,6 +264,8 @@ test parse {
     try std.testing.expect(quick.forced_subtitles);
     try std.testing.expectEqualStrings("", quick.icon_font);
     try std.testing.expectEqual(0, quick.icons.len);
+    try std.testing.expect(quick.profile == .ask);
+    try std.testing.expect((try parse(arena.allocator(), "server: http://jf\nprofile: last\n")).profile == .last);
     try std.testing.expect(!quick.match_refresh_rate);
     try std.testing.expectEqual(30, quick.next_episode_before);
     try std.testing.expectEqual(0, (try parse(arena.allocator(), "server: http://jf\nnext_episode_before: off\n")).next_episode_before);

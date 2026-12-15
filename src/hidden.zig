@@ -1,10 +1,13 @@
 //! Shows removed from Next Up. Jellyfin cannot do that, so it only affects
 //! Clayfin. A show is back as soon as one of its episodes is played here, or
-//! if it was continued elsewhere, so that another episode is next.
+//! if it was continued elsewhere, so that another episode is next. Each
+//! profile has its own.
 const std = @import("std");
 const state = @import("state.zig");
+const profiles = @import("profiles.zig");
 
-const file = "hidden-next-up";
+var file_buf: [96]u8 = undefined;
+var file: []const u8 = "hidden-next-up";
 const max_count = 200;
 const max_id = 64;
 
@@ -12,7 +15,9 @@ const max_id = 64;
 var buffer: [max_count * 2 * (max_id + 1)]u8 = undefined;
 var len: usize = 0;
 
-pub fn load(io: std.Io) void {
+/// Those of the profile `user`; null: the one login of config.yml.
+pub fn load(io: std.Io, user: ?[]const u8) void {
+    file = if (user) |id| profiles.hiddenFile(&file_buf, id) catch "hidden-next-up" else "hidden-next-up";
     len = if (state.read(io, file, &buffer)) |text| text.len else 0;
     // Ignore an incomplete last line.
     len = if (std.mem.lastIndexOfScalar(u8, buffer[0..len], '\n')) |end| end + 1 else 0;

@@ -6,10 +6,23 @@ Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0
     server: http://192.168.1.10:8096
 
 Clayfin then shows a Quick Connect code; enter it in another Jellyfin app where you are signed in
-(Settings → Quick Connect). The login is kept in `~/.local/state/clayfin/token`, so the code is needed
-only once, and again after the device was removed in Jellyfin. Quick Connect must be on in the server's
-dashboard (General). Instead, a login in `config.yml` also works and wins over a kept one (plain text,
-so `chmod 600`):
+(Settings → Quick Connect). That user becomes a profile of this box. Quick Connect must be on in the server's
+dashboard (General).
+
+Several users can each add their profile: the picture at the right end of "My Media" (behind the search
+button) opens "Who is watching?", with a card for each profile and one to add another with Quick Connect.
+Select switches to a profile, the menu key (or the right mouse button) removes one from this box. Each
+profile has its own start page, its own shows removed from Next Up, and other devices control Clayfin as
+that user. The logins are kept in `~/.local/state/clayfin/profiles` (only readable by the user), so each
+code is needed only once; a profile whose device was removed in Jellyfin disappears. Which one starts:
+
+    profile: ask             # "Who is watching?" at each start, with more than one profile (the default)
+    profile: last            # the profile used last
+    profile: anna            # always this user (the Jellyfin user name)
+
+Coming back from an app, Clayfin always continues with the profile that was in use.
+
+Instead, a login in `config.yml` also works, without profiles (plain text, so `chmod 600`):
 
     username: name
     password: "secret"
@@ -74,7 +87,8 @@ or by its code point. An icon without a line takes the glyph of its Lucide name 
 has one, and else Lucide's; a glyph that is not there is logged and Lucide's is used. Without `icon_font`,
 the lines pick other Lucide icons (`audio: audio-lines`). The icons: `play`, `pause`, `previous` and `next`
 (chapter), `stop`, `audio`, `subtitles`, `previous_episode`, `next_episode`, `back`, `scroll_left`,
-`scroll_right`, `search`, `volume_muted`, `volume_zero`, `volume_low`, `volume_high`. Each is drawn in its
+`scroll_right`, `search`, `profile` (the start page's button when the user has no picture), `add_profile`,
+`volume_muted`, `volume_zero`, `volume_low`, `volume_high`. Each is drawn in its
 em square, centred in its place; single-colour glyphs only (no colour emoji).
 
 Build libmpv once, and again whenever mpv changes:

@@ -20,6 +20,10 @@ pub const Icon = enum {
     scroll_left,
     scroll_right,
     search,
+    /// On the start page, without a picture of the user.
+    profile,
+    /// On the page "Who is watching?".
+    add_profile,
     volume_muted,
     volume_zero,
     volume_low,
@@ -41,6 +45,8 @@ pub const lucide = std.enums.EnumArray(Icon, []const u8).init(.{
     .scroll_left = "chevron-left",
     .scroll_right = "chevron-right",
     .search = "search",
+    .profile = "user",
+    .add_profile = "plus",
     .volume_muted = "volume-x",
     .volume_zero = "volume",
     .volume_low = "volume-1",

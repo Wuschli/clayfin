@@ -7,6 +7,9 @@ const Icon = @import("icons.zig").Icon;
 const hidden = @import("hidden.zig");
 const Search = @import("search.zig").Search;
 const QuickConnect = @import("quickconnect.zig").QuickConnect;
+const picker_page = @import("picker.zig");
+const Picker = picker_page.Picker;
+const profiles = @import("profiles.zig");
 const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
 const textWidth = @import("text.zig").drawnWidth;
@@ -201,8 +204,8 @@ pub const Browser = struct {
     scroll: Scroll = .{},
     /// How many cards are visible per kind of row.
     row_fits: [std.enums.values(RowKind).len]usize = @splat(1),
-    /// The search button is selected in the row of the libraries.
-    search_button: bool = false,
+    /// A button behind the libraries is selected instead of one of them.
+    button: enum { none, search, profile } = .none,
     /// The start page should be reloaded when it is shown next.
     stale: bool = false,
     /// Open folders. Empty: the start page is shown.
@@ -238,11 +241,16 @@ pub const Browser = struct {
     launch: ?usize = null,
     /// Shows its code instead of a page, until it logged in.
     quick: ?QuickConnect = null,
+    /// "Who is watching?", instead of everything else.
+    picker: ?Picker = null,
+    /// Another profile is in use since the last `takeSwitched`.
+    switched: bool = false,
 
     pub fn deinit(self: *Browser) void {
         self.cancel();
         self.closeMenu();
         if (self.quick) |*quick| quick.deinit();
+        if (self.picker) |*picker| picker.deinit();
         if (self.mark.task) |*task| {
             const patience: std.Io.Timeout = .{ .duration = .{ .raw = .fromSeconds(3), .clock = .awake } };
             self.mark.done.waitTimeout(self.io, patience) catch std.log.warn("jellyfin: played state not saved", .{});
@@ -357,15 +365,26 @@ pub const Browser = struct {
         const loaded = self.pollLoad();
         const quick = self.pollQuick();
         const audio = self.pollAudio();
+        const chose = if (self.picker) |*picker| picker.poll() else false;
         const waking = self.waking.load(.acquire) and self.loading != null;
         const woke = waking != self.waking_shown;
         self.waking_shown = waking;
-        return self.pollSearch() or loaded or marked or quick or audio or woke;
+        return self.pollSearch() or loaded or marked or quick or audio or woke or chose;
     }
 
     /// Instead of everything else, as nothing works without a login.
     fn startQuickConnect(self: *Browser) void {
         if (self.quick != null) return;
+        self.clearPages();
+        self.quick = .{ .io = self.io, .gpa = self.gpa, .client = self.client, .wake = self.wake };
+        self.quick.?.start() catch |err| {
+            self.quick = null;
+            self.fail(err);
+        };
+    }
+
+    /// Forgets all pages, before another user signs in.
+    fn clearPages(self: *Browser) void {
         self.cancel();
         self.closeMenu();
         if (self.info) |*info| info.deinit();
@@ -377,14 +396,12 @@ pub const Browser = struct {
         if (self.home) |*home| home.deinit();
         self.home = null;
         self.row = 0;
-        self.search_button = false;
+        self.button = .none;
         self.stale = false;
         self.message = "";
-        self.quick = .{ .io = self.io, .gpa = self.gpa, .client = self.client, .wake = self.wake };
-        self.quick.?.start() catch |err| {
-            self.quick = null;
-            self.fail(err);
-        };
+        if (self.quick) |*quick| quick.deinit();
+        self.quick = null;
+        self.closePicker();
     }
 
     fn pollQuick(self: *Browser) bool {
@@ -396,8 +413,60 @@ pub const Browser = struct {
             self.fail(err);
             return true;
         };
+        // The new profile is in use.
+        self.signedIn();
         self.load(.home);
         return true;
+    }
+
+    /// Shows "Who is watching?" over the start page, or instead of it when no
+    /// profile is in use.
+    pub fn openPicker(self: *Browser) void {
+        if (self.picker != null) return;
+        self.closeMenu();
+        if (self.info) |*info| info.deinit();
+        self.info = null;
+        self.cancel();
+        self.message = "";
+        self.picker = .{ .io = self.io, .gpa = self.gpa, .client = self.client, .wake = self.wake };
+        self.picker.?.start(self.client.userId());
+    }
+
+    fn closePicker(self: *Browser) void {
+        if (self.picker) |*picker| picker.deinit();
+        self.picker = null;
+    }
+
+    fn picked(self: *Browser, outcome: picker_page.Outcome) void {
+        switch (outcome) {
+            .none => {},
+            // Without a profile in use there is nothing to go back to.
+            .back => if (self.client.userId() != null) {
+                self.closePicker();
+                if (self.home == null) self.load(.home) else self.refresh();
+            },
+            .add => self.startQuickConnect(),
+            .chosen => |profile| {
+                const same = if (self.client.userId()) |id| std.mem.eql(u8, id, profile.id()) else false;
+                if (same and self.home != null) return self.picked(.back);
+                self.clearPages();
+                self.client.useProfile(profile) catch |err| return self.fail(err);
+                self.signedIn();
+                self.load(.home);
+            },
+        }
+    }
+
+    /// After another user signed in: what belongs to the profile.
+    fn signedIn(self: *Browser) void {
+        hidden.load(self.io, self.client.userId());
+        self.switched = true;
+    }
+
+    /// Whether another profile came into use since the last call.
+    pub fn takeSwitched(self: *Browser) bool {
+        defer self.switched = false;
+        return self.switched;
     }
 
     /// What is shown below menu and media info.
@@ -474,8 +543,8 @@ pub const Browser = struct {
         const result = self.mark.task.?.await(self.io);
         self.mark.task = null;
         result catch |err| {
-            if (err == error.QuickConnectNeeded) {
-                self.startQuickConnect();
+            if (err == error.QuickConnectNeeded or err == error.ProfileNeeded) {
+                self.fail(err);
                 return true;
             }
             std.log.err("jellyfin: saving the played state: {t}", .{err});
@@ -539,7 +608,7 @@ pub const Browser = struct {
     }
 
     fn refresh(self: *Browser) void {
-        if (self.quick != null) return;
+        if (self.quick != null or self.picker != null) return;
         if (self.stale and self.loading == null and self.menu == null and self.currentPage() == .home) self.load(.home);
         _ = self.pollSearch();
     }
@@ -571,6 +640,7 @@ pub const Browser = struct {
     /// Replaces the start page, but keeps the selection where possible.
     fn setHome(self: *Browser, loaded: jellyfin.Home) void {
         var new = loaded;
+        if (self.client.usesProfiles()) if (self.client.userId()) |id| profiles.rename(id, new.user.Name);
         removeHidden(&new);
         addApps(&new) catch |err| std.log.err("apps: {t}", .{err});
         var row: ?usize = null;
@@ -594,6 +664,13 @@ pub const Browser = struct {
 
     fn fail(self: *Browser, err: anyerror) void {
         if (err == error.QuickConnectNeeded) return self.startQuickConnect();
+        if (err == error.ProfileNeeded) {
+            // The server rejected the profile in use.
+            self.clearPages();
+            self.openPicker();
+            self.picker.?.dropped += 1;
+            return;
+        }
         std.log.err("jellyfin: {t}", .{err});
         self.say(switch (err) {
             error.LoginRejected => "Login rejected. Check username and password in the config.",
@@ -626,7 +703,7 @@ pub const Browser = struct {
     }
 
     fn onButton(self: *const Browser, row: jellyfin.Row) bool {
-        return self.search_button and row.kind == .libraries;
+        return self.button != .none and row.kind == .libraries;
     }
 
     fn currentMenu(self: *const Browser) ?Menu {
@@ -638,6 +715,7 @@ pub const Browser = struct {
 
     /// Whether there is a context menu to open.
     pub fn hasMenu(self: *const Browser) bool {
+        if (self.picker) |picker| return picker.removing == null and picker.selected < profiles.len();
         return self.menu == null and self.currentMenu() != null;
     }
 
@@ -796,6 +874,7 @@ pub const Browser = struct {
 
     /// The left mouse button.
     pub fn click(self: *Browser, target: mouse.Target, clicks: u8) void {
+        if (self.picker) |*picker| return self.picked(picker.click(target));
         if (self.menu != null or self.info != null) switch (target) {
             .panel => return,
             .entry => |i| {
@@ -811,6 +890,7 @@ pub const Browser = struct {
         switch (target) {
             .back => self.act(.back),
             .search => self.act(.search),
+            .profiles => self.openPicker(),
             .retry => self.act(.select),
             .field => self.search.?.focus = .field,
             .key => |key| {
@@ -829,6 +909,7 @@ pub const Browser = struct {
 
     /// The right mouse button opens the context menu.
     pub fn rightClick(self: *Browser, target: ?mouse.Target) void {
+        if (self.picker) |*picker| return picker.rightClick(target);
         if (self.menu != null or self.info != null) {
             if (target != null and target.? == .panel) return;
             return if (self.menu != null) self.dismiss() else self.act(.back);
@@ -840,6 +921,7 @@ pub const Browser = struct {
 
     /// Positive steps lead right and down. Touchpads send fractions.
     pub fn wheel(self: *Browser, target: ?mouse.Target, right: f32, down: f32) void {
+        if (self.picker != null) return;
         if (self.menu) |*menu| {
             if (!menu.sub) return;
             // Whole tracks, but touchpads send fractions.
@@ -879,7 +961,7 @@ pub const Browser = struct {
                 self.scroll.pinned = true;
                 row.selected = card_.item;
                 row.scroll.pinned = true;
-                if (row.kind == .libraries) self.search_button = false;
+                if (row.kind == .libraries) self.button = .none;
             },
             .item => |i| if (self.currentPage() == .search) self.search.?.clickResult(i) else {
                 const level = &self.levels.items[self.levels.items.len - 1];
@@ -892,7 +974,16 @@ pub const Browser = struct {
     }
 
     fn act(self: *Browser, action: Action) void {
-        if (self.quick != null) return; // quitting still works
+        if (self.picker) |*picker| return self.picked(picker.handle(action));
+        if (self.quick != null) {
+            // Back to the profiles, if Quick Connect was to add one.
+            if (action == .back and profiles.len() > 0) {
+                self.quick.?.deinit();
+                self.quick = null;
+                self.openPicker();
+            }
+            return; // quitting still works
+        }
         if (self.menu) |*menu| return self.handleMenu(menu, action);
         if (self.info) |*info| {
             if (info.handle(action)) return;
@@ -931,7 +1022,7 @@ pub const Browser = struct {
             .down => self.row = @min(self.row + 1, rows.len - 1),
             .left, .right => self.moveInRow(row, action == .right),
             .select => {
-                if (self.onButton(row.*)) return self.openSearch();
+                if (self.onButton(row.*)) return if (self.button == .search) self.openSearch() else self.openPicker();
                 const item = row.items[row.selected];
                 if (appIndex(item)) |i| {
                     self.launch = i;
@@ -942,16 +1033,20 @@ pub const Browser = struct {
     }
 
     fn moveInRow(self: *Browser, row: *jellyfin.Row, forward: bool) void {
-        const last = row.items.len - 1;
-        const button = row.kind == .libraries; // behind the last one
-        if (self.onButton(row.*)) {
-            self.search_button = false;
-            row.selected = if (forward) 0 else last;
-        } else if (row.selected == if (forward) last else 0) {
-            if (button) self.search_button = true else row.selected = if (forward) 0 else last;
-        } else if (forward) {
-            row.selected += 1;
-        } else row.selected -= 1;
+        // Behind the libraries: the search button, then the user's picture.
+        const buttons: usize = if (row.kind != .libraries) 0 else if (self.client.usesProfiles()) 2 else 1;
+        const n = row.items.len;
+        const total = n + buttons;
+        const at: usize = switch (self.button) {
+            .none => row.selected,
+            .search => n,
+            .profile => n + 1,
+        };
+        const to = if (forward) (at + 1) % total else (at + total - 1) % total;
+        if (to < n) {
+            if (row.kind == .libraries) self.button = .none;
+            row.selected = to;
+        } else self.button = if (to == n) .search else .profile;
     }
 
     fn openSearch(self: *Browser) void {
@@ -982,7 +1077,7 @@ pub const Browser = struct {
 
     /// Whether a real keyboard writes into the search field right now.
     pub fn typing(self: *const Browser) bool {
-        return self.searchFree();
+        return self.picker == null and self.searchFree();
     }
 
     pub fn typed(self: *Browser, string: []const u8) void {
@@ -1076,6 +1171,7 @@ pub const Browser = struct {
         const inner = @max(w - 2 * pad, 1);
         const a = self.frame.allocator();
 
+        if (self.picker) |*picker| return self.layoutPicker(picker, a, w, h, s, pad, inner);
         const loading = self.busy();
         const page = self.currentPage();
         const on_home = !loading and page == .home and self.home != null;
@@ -1127,6 +1223,21 @@ pub const Browser = struct {
 
     const search_field_h = 56;
 
+    fn layoutPicker(self: *Browser, picker: *Picker, a: std.mem.Allocator, w: f32, h: f32, s: f32, pad: f32, inner: f32) void {
+        var root = ui.box(w, h, ui.none, 0);
+        root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
+        root.layout.padding = .{ .left = @intFromFloat(pad), .right = @intFromFloat(pad), .top = @intFromFloat(pad), .bottom = 0 };
+        ui.open(root);
+        defer ui.close();
+        // The mouse's way back to the start page.
+        const back_h = 64 * s;
+        const top = line(inner, back_h);
+        ui.open(top);
+        if (mouse.enabled and self.client.userId() != null) roundButton(.back, .back, 44 * s, 24 * s, false);
+        ui.close();
+        picker.layout(self.images, a, inner, @max(h - pad - back_h, 1), w, h, s);
+    }
+
     fn layoutQuick(self: *Browser, code: []const u8, s: f32, w: f32) void {
         ui.leaf(line(w, 40 * s));
         self.textLine("Sign in with Quick Connect", 28 * s, ui.white, w, 48 * s);
@@ -1144,7 +1255,8 @@ pub const Browser = struct {
         var outer = line(w, h);
         outer.layout.childGap = @intFromFloat(gap);
         ui.open(outer);
-        const useful = if (self.busy()) self.home != null or self.search != null else self.currentPage() != .home;
+        // On the Quick Connect page back leads to the profiles, if there are any.
+        const useful = if (self.quick != null) profiles.len() > 0 else if (self.busy()) self.home != null or self.search != null else self.currentPage() != .home;
         if (!mouse.enabled or !useful) return w;
         const size = 44 * s;
         roundButton(.back, .back, size, 24 * s, false);
@@ -1289,7 +1401,8 @@ pub const Browser = struct {
         const step = cardStep(row.kind);
         const libraries = row.kind == .libraries;
         const gap = card_gap * s;
-        const room = if (libraries) @max(inner - (search_w + 2 * frame_w) * s - gap, 1) else inner;
+        const buttons: f32 = if (self.client.usesProfiles()) 2 else 1;
+        const room = if (libraries) @max(inner - buttons * ((search_w + 2 * frame_w) * s + gap), 1) else inner;
         const fits: usize = @intFromFloat(@max((room / s + card_gap) / step, 1));
         self.row_fits[@intFromEnum(row.kind)] = fits;
         row.scroll.update(step * @as(f32, @floatFromInt(row.selected -| fits / 2)), step * @as(f32, @floatFromInt(row.items.len -| fits)));
@@ -1315,7 +1428,8 @@ pub const Browser = struct {
             self.card(row.*, item, i == self.row and n == row.selected and !on_button, .{ .card = .{ .row = i, .item = n } }, s);
         }
         ui.closeClip();
-        if (libraries) searchButton(i == self.row and on_button, s);
+        if (libraries) searchButton(i == self.row and on_button and self.button == .search, s);
+        if (libraries and self.client.usesProfiles()) self.profileButton(i == self.row and on_button and self.button == .profile, s);
     }
 
     fn rowTop(rows: []const jellyfin.Row, index: usize) f32 {
@@ -1364,6 +1478,29 @@ pub const Browser = struct {
         ui.open(face);
         defer ui.close();
         ui.icon(.search, 26 * s, ui.white);
+    }
+
+    /// The picture of the user, to switch to another profile.
+    fn profileButton(self: *Browser, active: bool, s: f32) void {
+        const b = frame_w * s;
+        var border = ui.box(search_w * s + 2 * b, search_w * s + 2 * b, if (active) ui.accent else if (mouse.over(.profiles)) ui.hover else ui.none, search_w * s / 2 + b);
+        mouse.spot(&border, .profiles);
+        border.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        ui.open(border);
+        defer ui.close();
+        var face = ui.box(search_w * s, search_w * s, ui.dim, search_w * s / 2);
+        face.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        const user = self.home.?.user;
+        const id = self.client.userId() orelse "";
+        const path = user.picture(self.frame.allocator(), id, @intFromFloat(search_w * @ceil(s * 2) / 2));
+        const image = if (path) |p| self.images.get(p) else null;
+        if (image) |img| {
+            face.backgroundColor = ui.none;
+            face.image.imageData = img;
+        }
+        ui.open(face);
+        defer ui.close();
+        if (image == null) ui.icon(.profile, 26 * s, ui.white);
     }
 
     fn card(self: *Browser, row: jellyfin.Row, item: jellyfin.Item, active: bool, target: mouse.Target, s: f32) void {

@@ -42,14 +42,17 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 - [x] Nicer icons with Lucide (lucide.dev), instead of the shapes drawn from boxes and triangles (player
       buttons, magnifier, volume). From an icon font (Lucide built in), exchangeable in `config.yml`.
 
+- [x] Profiles: several Jellyfin users on one Clayfin, each added once with Quick Connect, picked at the
+      start or a default one started automatically (`config.yml`), switched from the start page (see below).
+- [ ] Apps per profile: `users:` per app in `apps.yml`, and `{user}` in the command, e.g. for a Chrome
+      profile (a YouTube login) per Jellyfin user (see below).
+
 To evaluate:
 
 - Clayfin on Windows and Mac. (The Xbox is evaluated in `XBOX.md`.)
-- Jellyfin profiles: show the users at login and/or switch between them; YouTube on the TV as the model for
-  the UI.
-- Apps per profile: keep the apps configuration (`apps.yml`) for each profile.
-- Apps on the server: keep the apps as generic data on the Jellyfin server (e.g. display preferences) instead
-  of locally.
+- Settings of a user on the server (Jellyfin's DisplayPreferences), e.g. shows hidden from Next Up or a
+  hidden app, so they follow the user to another box. Not the apps themselves: a command from the server
+  could run anything on the box as `tv` (see "Profiles").
 
 Intro and outro come from `/MediaSegments/{itemId}` (Jellyfin 10.10+), created by a plugin on the server (Intro Skipper).
 
@@ -148,6 +151,61 @@ Clayfin, then pause, seek and volume from there.
   are mapped to mpv's track ids (`Play.streams`: tracks in the file per kind, then the external subtitles),
   and the reports carry them back with volume and mute; pause, seek, track and volume changes are reported
   at once. `PlayNext`/`PlayLast` (a queue) are not supported; `MediaSourceId` is ignored (first source).
+
+## Profiles
+
+Like YouTube on a TV: a page "Who is watching?" with the profiles added on this box, and a way to switch.
+
+Checked against Jellyfin 10.11.11 (2026-12-15): two users can be logged in with the same DeviceId and both
+tokens stay valid, also when one logs in again; the server keeps one session per device, with the user of the
+last request. `/Users/Public` is empty by default (new users are hidden from login screens), so Clayfin keeps
+its own list of profiles instead of asking the server for users.
+
+- Adding a profile: a card "Add profile" shows the Quick Connect code (the existing page); whoever enters it
+  in their Jellyfin app becomes a profile. No passwords on the TV.
+- Stored per profile in `~/.local/state/clayfin/` (only readable by the user): server, token, user id, name;
+  plus which profile was used last. The single `token` file of today becomes the first profile.
+- `config.yml`:
+
+      profile: ask        # the page "Who is watching?" at each start (default); with one profile not shown
+      profile: last       # the profile used last, without asking
+      profile: john-doe      # always this one (Jellyfin user name), without asking
+
+  Never asked when Clayfin comes back from an app (`CLAYFIN_AFTER_APP`): the profile stays the same.
+- The page: one card per profile with the user's picture (`/Users/{id}/Images/Primary`, else the initial)
+  and name, then "Add profile". Back quits as on the start page.
+- Switching: the picture of the current profile at the top of the start page; select opens the page.
+  The context menu of a profile on the page removes it (forgets the token on this box only).
+- On a switch: the start page is loaded again, the websocket ("Play on") reconnects with the new token, and
+  the reports go out as the new user. A token rejected by the server (device removed in Jellyfin) drops
+  that profile and shows the page again.
+- Per profile: the shows hidden from Next Up (`hidden-next-up`), the track choices remembered while Clayfin
+  runs. The volume stays one for the box.
+- A login in `config.yml` (`username`) stays as now: one fixed user, no profiles, no page.
+- Done this way (`src/profiles.zig`, `src/picker.zig`): the profiles file is "server", "last ID", then
+  "ID TOKEN NAME" per line; the old `token` file becomes the first profile at the first start, and
+  `hidden-next-up` becomes `hidden-next-up.ID`. Names and pictures come with the start page (`/Users/{id}`)
+  and on the page with each profile's own token; pictures of users load without a token. The button sits
+  behind the search button in the row "My Media". Removing asks first ("Remove … from this device?", Cancel
+  selected). After Quick Connect's Back the page shows again if there are profiles. The websocket
+  reconnects on every switch. Not done: a token of a removed profile is not logged out on the server.
+  Jellyfin keeps one token per user and device: a login of the same user from `config.yml` (or a second
+  Quick Connect) ends the profile's token, which then is removed at the next request.
+
+## Apps per profile
+
+- `users: john-doe, anna` for an app in `apps.yml`: only these profiles see it (Jellyfin user names, case
+  ignored). Without it every profile sees it.
+- In `command`, Clayfin replaces `{user}` with the name of the profile, made safe for the shell and for
+  paths (letters, digits, `-` and `_`, everything else becomes `_`, lower case), and `{user_id}` with the
+  Jellyfin user id. Separate YouTube logins:
+
+      command: cage -- google-chrome --user-data-dir=$HOME/.local/state/clayfin/chrome/{user} ... https://www.youtube.com/tv
+
+- Without profiles (login in `config.yml`), `{user}` is that user's name.
+- The YouTube login on the TV now lives in Chrome's default profile of user `tv`
+  (`~/.config/google-chrome`); for the first profile it can be moved to that profile's folder instead of
+  logging in again (to tell the user, Clayfin does not move it).
 
 ## HDMI-CEC
 

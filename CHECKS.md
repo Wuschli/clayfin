@@ -23,6 +23,14 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Not yet on media-pc
 
+- [ ] Profiles: only without `username`/`password` in `/etc/clayfin/config.yml` (the login there wins and
+      turns them off). The first start takes the existing Quick Connect login as the first profile, with its
+      shows removed from Next Up. "My Media" → the picture behind the search button → "Who is watching?" →
+      "Add profile" shows a code; entered in the phone app of another user, that user's start page follows.
+      With `profile: ask` (default) the page shows at each start of the service, but not when coming back
+      from YouTube; `profile: last` / `profile: NAME` start without asking. "Play on" from the phone of the
+      user in use works after a switch.
+
 - [ ] Wake-on-LAN: with `server_mac:` of the server in `/etc/clayfin/config.yml` and the server asleep, Clayfin
       shows "Waking up the server …" and then the start page (`journalctl _UID=1001`: `wake-on-lan: sent to the
       server`). With `tv_mac:` and the TV in standby (its LAN wake-up switched on), the power key switches it on;
@@ -72,20 +80,20 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Previous and next (4ee9f92, 9f947bb)
 
-- [ ] In a video without chapters, the remote's previous key first goes back to the start (from 3 s on), and
+- [x] In a video without chapters, the remote's previous key first goes back to the start (from 3 s on), and
       only a press within the first 3 s goes to the previous episode (0e6a84c; before, it went to the
       previous episode at once).
-- [ ] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
+- [x] The remote's previous/next keys jump between chapters of a video that has some (a preview shows the
       chapter), and after the last / before the first one to the next / previous episode.
-- [ ] An episode has "Previous episode" at the left end and "Next episode" at the right end of the buttons
+- [x] An episode has "Previous episode" at the left end and "Next episode" at the right end of the buttons
       (if there is one), and they start that one; ⏮/⏭ only show in videos with chapters.
 - [ ] In the credits (Intro Skipper), only "Next episode" shows at the bottom right, OK starts it and the
       episode counts as watched; another key brings the other buttons.
-- [ ] The phone's fast forward and rewind buttons seek by 10 s.
+- [x] The phone's fast forward and rewind buttons seek by 10 s.
 
 ## Length and end time (1b467d0)
 
-- [ ] Below the selected cover on the start page, and in the selected row of lists and search, "1 h 52 min ·
+- [x] Below the selected cover on the start page, and in the selected row of lists and search, "1 h 52 min ·
       ends at 22:41" (started videos: "… left"); the end time is right and moves on each minute while idle.
 
 ## Surround sound (README, d408ed4)
@@ -112,10 +120,10 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Icons from Lucide (cfe750e)
 
-- [ ] The player's buttons, the search button and the volume indicator show Lucide's icons, sharp at the
+- [x] The player's buttons, the search button and the volume indicator show Lucide's icons, sharp at the
       TV's resolution (no blur, no cut-off edges).
-- [ ] In an app, the volume indicator (`--volume-overlay`) shows the same loudspeaker icons.
-- [ ] Optional: another `icon_font` in `/etc/clayfin/config.yml` changes the icons; nothing to add otherwise.
+- [x] In an app, the volume indicator (`--volume-overlay`) shows the same loudspeaker icons.
+- [x] Optional: another `icon_font` in `/etc/clayfin/config.yml` changes the icons; nothing to add otherwise.
 
 ## Forced subtitles (b22ba44)
 

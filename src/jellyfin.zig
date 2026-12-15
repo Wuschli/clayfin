@@ -5,7 +5,7 @@ const Config = @import("config.zig").Config;
 const media_info = @import("media_info.zig");
 const language = @import("language.zig");
 const Scroll = @import("scroll.zig").Scroll;
-const state = @import("state.zig");
+const profiles = @import("profiles.zig");
 
 pub const ticks_per_second = 10_000_000;
 
@@ -132,6 +132,8 @@ pub const Row = struct {
 pub const Home = struct {
     arena: std.heap.ArenaAllocator,
     rows: []Row,
+    /// Who is signed in.
+    user: User = .{},
 
     pub fn deinit(self: *Home) void {
         self.arena.deinit();
@@ -312,8 +314,18 @@ const Details = struct {
 
 const Session = struct { token: []const u8, user_id: []const u8 };
 
-/// The session from Quick Connect: "server\ntoken\nuser id\n".
-const token_file = "token";
+/// A Jellyfin user, as far as Clayfin shows it.
+pub const User = struct {
+    Name: []const u8 = "",
+    PrimaryImageTag: ?[]const u8 = null,
+
+    /// Path of the user's picture, if there is one; the server gives it
+    /// without a login.
+    pub fn picture(user: User, arena: std.mem.Allocator, id: []const u8, size: u32) ?[]const u8 {
+        const tag = user.PrimaryImageTag orelse return null;
+        return std.fmt.allocPrint(arena, "/Users/{s}/Images/Primary?fillWidth={d}&fillHeight={d}&format=Png&tag={s}", .{ id, size, size, tag }) catch null;
+    }
+};
 
 /// The Quick Connect code to show, and the secret to ask whether it was entered.
 pub const QuickConnectCode = struct { Code: []const u8, Secret: []const u8 };
@@ -401,7 +413,6 @@ pub const Client = struct {
         if (!show) if (wanted.subtitle) |index| {
             result.subtitle = if (index < 0) .off else if (result.mpvTrack(.sub, index)) |id| .{ .track = id } else null;
         };
-        const User = struct { Name: []const u8 = "" };
         const user = if (wanted.user.len == 0) User{} else self.request(a, User, session, try std.fmt.allocPrint(a, "/Users/{s}", .{wanted.user}), null) catch |err| switch (err) {
             error.Canceled => return err,
             else => User{},
@@ -514,10 +525,12 @@ pub const Client = struct {
     }
 
     /// Returns the bytes of a PNG, owned by the caller.
+    /// Pictures of users also work before the login.
     pub fn image(self: *Client, path: []const u8) ![]u8 {
         var scratch = std.heap.ArenaAllocator.init(self.gpa);
         defer scratch.deinit();
-        const session = try self.currentSession() orelse return error.Unauthorized;
+        const session = try self.currentSession();
+        if (session == null and !std.mem.startsWith(u8, path, "/Users/")) return error.Unauthorized;
         return self.gpa.dupe(u8, try self.send(scratch.allocator(), session, path, null));
     }
 
@@ -547,7 +560,8 @@ pub const Client = struct {
     }
 
     /// Logs in when needed, also if the session has expired. Without a login
-    /// in the config: error.QuickConnectNeeded.
+    /// in the config: error.ProfileNeeded, or error.QuickConnectNeeded if
+    /// there is no profile yet.
     fn withSession(self: *Client, T: type, function: anytype, arg: anytype) !T {
         const session = try self.currentSession() orelse try self.login();
         return function(self, session, arg) catch |err| {
@@ -560,8 +574,39 @@ pub const Client = struct {
         return self.config.username.len == 0;
     }
 
+    /// Without a login in the config, the users that signed in with Quick
+    /// Connect are profiles to choose from.
+    pub fn usesProfiles(self: *const Client) bool {
+        return self.quick();
+    }
+
+    /// Without a profile: no session, until one is chosen.
+    fn missingProfile() anyerror {
+        return if (profiles.len() == 0) error.QuickConnectNeeded else error.ProfileNeeded;
+    }
+
+    /// Requests from now on go out as this user.
+    pub fn useProfile(self: *Client, profile: profiles.Profile) !void {
+        _ = try self.adopt(profile.token(), profile.id());
+        profiles.setLast(profile.id());
+    }
+
+    /// The user the requests go out as, if one is chosen. Lives as long as the
+    /// client.
+    pub fn userId(self: *Client) ?[]const u8 {
+        const session = self.currentSession() catch return null;
+        return if (session) |s| s.user_id else null;
+    }
+
+    /// Name and picture of a profile, with its own token. error.Unauthorized
+    /// if the server does not accept the token any more.
+    pub fn profileUser(self: *Client, arena: std.mem.Allocator, profile: *const profiles.Profile) !User {
+        const session: Session = .{ .token = profile.token(), .user_id = profile.id() };
+        return self.request(arena, User, session, try std.fmt.allocPrint(arena, "/Users/{s}", .{profile.id()}), null);
+    }
+
     fn login(self: *Client) !Session {
-        if (self.quick()) return self.storedSession();
+        if (self.quick()) return missingProfile();
         var scratch = std.heap.ArenaAllocator.init(self.gpa);
         defer scratch.deinit();
         const a = scratch.allocator();
@@ -575,20 +620,24 @@ pub const Client = struct {
     }
 
     /// After the server rejected `old`. A token from Quick Connect is gone
-    /// for good, e.g. because the device was removed in Jellyfin.
+    /// for good, e.g. because the device was removed in Jellyfin: so is the
+    /// profile.
     fn relogin(self: *Client, old: Session) !Session {
         if (!self.quick()) return self.login();
-        try self.mutex.lock(self.http.io);
-        defer self.mutex.unlock(self.http.io);
-        if (self.session) |current| if (std.mem.eql(u8, current.token, old.token)) {
-            std.log.warn("jellyfin: the stored login was rejected", .{});
-            self.session = null;
-            state.remove(self.http.io, token_file);
-        };
-        return error.QuickConnectNeeded;
+        {
+            try self.mutex.lock(self.http.io);
+            defer self.mutex.unlock(self.http.io);
+            if (self.session) |current| {
+                // Another profile was chosen meanwhile.
+                if (!std.mem.eql(u8, current.token, old.token)) return current;
+                self.session = null;
+            }
+        }
+        if (profiles.remove(old.user_id, old.token)) std.log.warn("jellyfin: the server rejected the login of a profile, it is removed", .{});
+        return missingProfile();
     }
 
-    const Authenticated = struct { AccessToken: []const u8, User: struct { Id: []const u8 } };
+    const Authenticated = struct { AccessToken: []const u8, User: struct { Id: []const u8, Name: []const u8 = "" } };
 
     fn adopt(self: *Client, token: []const u8, user_id: []const u8) !Session {
         try self.mutex.lock(self.http.io);
@@ -597,19 +646,6 @@ pub const Client = struct {
         const session: Session = .{ .token = try self.arena.dupe(u8, token), .user_id = try self.arena.dupe(u8, user_id) };
         self.session = session;
         return session;
-    }
-
-    /// The token from an earlier Quick Connect, if it was for this server.
-    fn storedSession(self: *Client) !Session {
-        var buf: [1024]u8 = undefined;
-        const text = state.read(self.http.io, token_file, &buf) orelse return error.QuickConnectNeeded;
-        var lines = std.mem.splitScalar(u8, text, '\n');
-        const server = lines.next().?;
-        const token = lines.next() orelse "";
-        const user_id = lines.next() orelse "";
-        if (!std.mem.eql(u8, server, self.config.server) or token.len == 0 or user_id.len == 0)
-            return error.QuickConnectNeeded;
-        return self.adopt(token, user_id);
     }
 
     pub fn quickConnectEnabled(self: *Client) !bool {
@@ -633,16 +669,16 @@ pub const Client = struct {
         return (try self.request(a, Reply, null, path, null)).Authenticated;
     }
 
-    /// Logs in with the entered code and keeps the token for the next start.
+    /// Logs in with the entered code. The user becomes a profile, which is
+    /// used from now on.
     pub fn quickConnectLogin(self: *Client, secret: []const u8) !void {
         var scratch = std.heap.ArenaAllocator.init(self.gpa);
         defer scratch.deinit();
         const a = scratch.allocator();
         const body = try std.json.Stringify.valueAlloc(a, .{ .Secret = secret }, .{});
         const reply = try self.request(a, Authenticated, null, "/Users/AuthenticateWithQuickConnect", body);
-        const session = try self.adopt(reply.AccessToken, reply.User.Id);
-        const text = try std.fmt.allocPrint(a, "{s}\n{s}\n{s}\n", .{ self.config.server, session.token, session.user_id });
-        if (!state.writeSecret(self.http.io, token_file, text)) std.log.warn("jellyfin: login not saved, Quick Connect is needed again at the next start", .{});
+        _ = try self.adopt(reply.AccessToken, reply.User.Id);
+        if (!profiles.add(reply.User.Id, reply.AccessToken, reply.User.Name)) std.log.warn("jellyfin: profile not saved, Quick Connect is needed again at the next start", .{});
     }
 
     const Items = struct { Items: []Item };
@@ -897,7 +933,8 @@ pub const Client = struct {
             rows.items[n] = row;
             n += 1;
         }
-        return .{ .arena = arena, .rows = rows.items[0..n] };
+        const me = try self.request(a, User, session, try std.fmt.allocPrint(a, "/Users/{s}", .{user}), null);
+        return .{ .arena = arena, .rows = rows.items[0..n], .user = me };
     }
 
     fn fetchList(self: *Client, session: Session, p: Item) !Listing {

@@ -15,6 +15,7 @@ const stats = @import("stats.zig");
 const volume = @import("volume.zig");
 const state = @import("state.zig");
 const hidden = @import("hidden.zig");
+const profiles = @import("profiles.zig");
 const mouse = @import("mouse.zig");
 const scroll = @import("scroll.zig");
 const apps = @import("apps.zig");
@@ -922,6 +923,20 @@ fn pollMpv(mpv: *c.mpv_handle, browser: *Browser) bool {
     }
 }
 
+/// The profile to start with, unless "Who is watching?" should ask. After an
+/// app the one that was in use.
+fn startProfile(after_app: bool) ?profiles.Profile {
+    if (profiles.len() == 1) return profiles.get(0);
+    if (after_app or settings.profile == .last) return profiles.get(profiles.last() orelse return null);
+    return switch (settings.profile) {
+        .ask, .last => null,
+        .named => |name| profiles.get(profiles.named(name) orelse {
+            std.log.warn("profiles: no profile '{s}' on this device, asking", .{name});
+            return null;
+        }),
+    };
+}
+
 /// Returns `apps.exit_code` when an app should run.
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
@@ -1039,7 +1054,8 @@ pub fn main(init: std.process.Init) !u8 {
         else => std.log.warn("{s} has errors", .{mpv_conf}),
     }
     try state.init(init.arena.allocator(), init.environ_map);
-    hidden.load(init.io);
+    profiles.init(init.io);
+    if (settings.username.len == 0) profiles.load(settings.server);
     volume.init(init.io, gpa, mpv);
     defer volume.deinit(init.io);
     // Set last: anything else would open its own window.
@@ -1098,7 +1114,16 @@ pub fn main(init: std.process.Init) !u8 {
     var browser: Browser = .{ .io = init.io, .gpa = gpa, .client = &client, .images = &images, .wake = wake, .frame = .init(gpa) };
     defer browser.deinit();
     defer if (playing) |*video| video.deinit();
-    browser.load(.home);
+    if (settings.username.len > 0) {
+        hidden.load(init.io, null);
+        browser.load(.home);
+    } else if (startProfile(init.environ_map.get("CLAYFIN_AFTER_APP") != null)) |profile| {
+        try client.useProfile(profile);
+        hidden.load(init.io, profile.id());
+        browser.load(.home);
+    } else if (profiles.len() == 0) {
+        browser.load(.home); // asks for Quick Connect
+    } else browser.openPicker();
     // Commands of other devices, e.g. "Play on" in the Jellyfin app of a phone.
     var control: remote.Remote = .{ .io = init.io, .gpa = gpa, .client = &client, .wake = wake };
     control.start();
@@ -1264,6 +1289,13 @@ pub fn main(init: std.process.Init) !u8 {
                 if (browser.poll()) {
                     dirty = true;
                     mouse.stale = true;
+                }
+                if (browser.takeSwitched()) {
+                    // Commands from the devices of the new user, and its own answers.
+                    control.restart();
+                    answered_series_len = 0;
+                    answer_audio = .{};
+                    answer_sub = .{};
                 }
                 if (images.poll() and idle) dirty = true;
                 if (thumbs.poll() and !idle) dirty = true;
