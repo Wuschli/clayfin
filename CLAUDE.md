@@ -1,6 +1,6 @@
 # Testing
 
-Test against a throwaway Jellyfin on this machine, never against the user's server (192.168.1.10) or on media-pc.
+Test against a throwaway Jellyfin on this machine, never against the user's server or on media-pc.
 The test instance and the harness live in `~/.local/share/clayfin-test` (kept between sessions, see below);
 everything else of a session lives in its scratchpad. Nothing of it goes into the repo.
 

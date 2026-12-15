@@ -57,7 +57,7 @@ or API key is in the history. What is in it is personal, not secret:
 
 | Where | What |
 |---|---|
-| `CLAUDE.md` | IP of the own server (192.168.1.10), the own git host, user `tv`, ssh notes |
+| `CLAUDE.md` | placeholders only (`media-pc`, user `tv`); the server IP was removed |
 | `CHECKS.md` | test state on the TV box |
 | `TODO.md` | own hardware, names, dates, plans |
 | `XBOX.md` | own hardware and plans for an Xbox port |
@@ -65,8 +65,9 @@ or API key is in the history. What is in it is personal, not secret:
 | `README.md`, `apps.yml`, `src/apps.zig`, `src/config.zig` | `john-doe` and `anna` as example user names |
 | every commit | the author's private e-mail address |
 
-- [ ] `CLAUDE.md`: keep out of the public repo, or keep only the general part (testing with a throwaway
-  Jellyfin, the shim). The parts about the server and the git host go away (`media-pc` is already a neutral name and may stay).
+- [x] `CLAUDE.md`: keep out of the public repo, or keep only the general part (testing with a throwaway
+  Jellyfin, the shim). Done: it stays public. `media-pc` and `192.168.1.10` were placeholders all along; the
+  IP is gone from it, the git host is not named, `media-pc` may stay.
 - [x] `CHECKS.md`, `TODO.md`, `XBOX.md`: remove, or turn the open points into GitHub issues. Public plans can
   stay in a short "Roadmap" section of the README.
   Done: `CHECKS.md` stays with the owner, untracked (`.gitignore`); `TODO.md` and `XBOX.md` became
