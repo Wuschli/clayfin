@@ -32,10 +32,10 @@ Yes, with modest expectations.
 
 ### License and attribution
 
-- [ ] Add `LICENSE` with the text of the GPL-3.0, and in the README "GPL-3.0-or-later".
+- [x] Add `LICENSE` with the text of the GPL-3.0, and in the README "GPL-3.0-or-later".
 - [ ] Optional: an SPDX line (`// SPDX-License-Identifier: GPL-3.0-or-later`) at the top of each file in
   `src/` and `deploy/`.
-- [ ] The note on AI generation near the top of the README (right below the first sentence, not in a
+- [x] The note on AI generation near the top of the README (right below the first sentence, not in a
   footnote): written by Claude through Claude Code, directed, tested and used daily by the owner. The
   `Co-Authored-By: Claude` lines in the commits already show it in the history.
 - [ ] Be aware: in some countries (for example the USA) purely AI-generated work may not be protected by

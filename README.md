@@ -1,3 +1,15 @@
+# Clayfin
+
+A Jellyfin client for the TV: a native program that runs straight on a Linux box without a desktop, is
+controlled with a remote and plays through mpv.
+
+> **Written by AI.** Almost all of Clayfin's code and documentation was written by Claude, an AI model by
+> Anthropic, through Claude Code. A person decided what to build, tested it on a real TV and directed every
+> change, but wrote next to none of it. Commits with a `Co-Authored-By: Claude` line show it in the history.
+> Keep that in mind when you read, use or change the code.
+
+Clayfin is free software under the GNU General Public License, version 3 or later (see `LICENSE`).
+
 Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0.14 and the Lucide icon font
 (both in vendor/, Lucide built into the program; `vendor/lucide/update.sh [VERSION]` fetches another version).
 
@@ -299,3 +311,16 @@ gpu-next render API.
 
 That installs to `/opt/clayfin`, settings live in `/etc/clayfin` (also `apps.yml`). `clayfin.service` runs as user `tv`.
 `clayfin-power.service` starts it with the power key of the remote; `quit: [Q, Power]` in `keys.yml` ends it.
+
+## License
+
+Copyright (C) 2026 the Clayfin authors (see the AI note at the top).
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See `LICENSE` for
+the full text.
+
+The parts in `vendor/` keep their own licenses: Clay (zlib, in `vendor/clay.h`) and Lucide (ISC,
+`vendor/lucide/LICENSE`).
