@@ -308,7 +308,8 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
         browser.handle(a);
         mouse.stale = true;
     } else {
-        if (showOverlay() and a == .down) row = .buttons;
+        const appeared = showOverlay();
+        if (appeared and a == .down) row = .buttons;
         const in_menu = switch (a) {
             .play_pause, .previous, .next => false, // always work
             else => tracks.isOpen(),
@@ -324,7 +325,15 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
             },
             .left => if (row == .buttons) moveFocus(-1) else seek.by(-10, position, duration),
             .right => if (row == .buttons) moveFocus(1) else seek.by(10, position, duration),
-            .play_pause => command(mpv, &.{ "cycle", "pause" }),
+            .play_pause => {
+                // Pausing without the controls focuses its button, so select
+                // continues the video. With the controls the focus stays.
+                if (appeared and !paused) {
+                    row = .buttons;
+                    selected = .play;
+                }
+                command(mpv, &.{ "cycle", "pause" });
+            },
             .select => switch (row) {
                 .offers => pressOffer(mpv, .skip),
                 .bar => command(mpv, &.{ "cycle", "pause" }),
