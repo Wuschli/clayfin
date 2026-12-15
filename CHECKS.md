@@ -23,13 +23,14 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Not yet on media-pc
 
-- [ ] Apps per profile: in `/etc/clayfin/apps.yml`, YouTube's command with
-      `--user-data-dir="$HOME/.local/state/clayfin/chrome/{user}"` (see the repo's `apps.yml`). To keep the
-      YouTube login, first move `/home/tv/.config/google-chrome` to `/home/tv/.local/state/clayfin/chrome/NAME`
-      (NAME: the Jellyfin user, lower case). Each profile then has its own YouTube login; an app with
-      `users: NAME` shows only for that profile.
+- [x] Apps per profile: in `/etc/clayfin/apps.yml`, YouTube's command with
+      `--user-data-dir="$HOME/.local/state/clayfin/chrome/{user}"` (see the repo's `apps.yml`), after moving
+      `/home/tv/.config/google-chrome` to `/home/tv/.local/state/clayfin/chrome/NAME` (NAME: the Jellyfin
+      user, lower case): YouTube is still logged in (seen 2026-12-15).
+- [x] Another profile gets its own YouTube login (an empty Chrome at first); an app with `users: NAME` shows
+      only for that profile.
 
-- [ ] Profiles: only without `username`/`password` in `/etc/clayfin/config.yml` (the login there wins and
+- [x] Profiles: only without `username`/`password` in `/etc/clayfin/config.yml` (the login there wins and
       turns them off). The first start takes the existing Quick Connect login as the first profile, with its
       shows removed from Next Up. "My Media" → the picture behind the search button → "Who is watching?" →
       "Add profile" shows a code; entered in the phone app of another user, that user's start page follows.
@@ -37,26 +38,25 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       from YouTube; `profile: last` / `profile: NAME` start without asking. "Play on" from the phone of the
       user in use works after a switch.
 
-- [ ] Wake-on-LAN: with `server_mac:` of the server in `/etc/clayfin/config.yml` and the server asleep, Clayfin
-      shows "Waking up the server …" and then the start page (`journalctl _UID=1001`: `wake-on-lan: sent to the
-      server`). With `tv_mac:` and the TV in standby (its LAN wake-up switched on), the power key switches it on;
-      coming back from an app does not switch it on again. Needs `session.sh` from `install.sh`.
+- [x] Wake-on-LAN of the TV: with `tv_mac:` and the TV in standby (its LAN wake-up switched on), the power key
+      switches it on (seen 2026-12-15).
+- [x] Coming back from an app does not switch the TV on again.
 
-- [ ] Quick Connect: with `username` and `password` removed from `/etc/clayfin/config.yml`, Clayfin shows a
+- [x] Quick Connect: with `username` and `password` removed from `/etc/clayfin/config.yml`, Clayfin shows a
       code; entering it on the phone (Settings → Quick Connect) opens the start page, and after a restart of
       the service it starts without a code (`/home/tv/.local/state/clayfin/token` exists, mode 600). The
       code is also in `journalctl _UID=1001`. Optional: with the login kept in the config, nothing changes.
 
-- [ ] QR code for Quick Connect: on the Quick Connect page (e.g. "Who is watching?" → add a profile), the
+- [x] QR code for Quick Connect: on the Quick Connect page (e.g. "Who is watching?" → add a profile), the
       phone's camera reads the QR code from the sofa, the browser opens the server's Quick Connect page with
       the code filled in (signing in first if needed), and "Authorize" opens Clayfin's start page. Away from
       the LAN, or if `server:` is a name the phone does not know, it needs `external_url:` in
       `/etc/clayfin/config.yml`.
 
-- [ ] Default audio and subtitle tracks by language (2d20fda): `git pull`, build, install, then a video
+- [x] Default audio and subtitle tracks by language (2d20fda): `git pull`, build, install, then a video
       with several audio tracks starts in the first language of `audio:` in `config.yml`.
 
-- [ ] Start with another audio track: on a film with several audio tracks, the context menu (hold OK) has
+- [x] Start with another audio track: on a film with several audio tracks, the context menu (hold OK) has
       "Audio track …"; it lists the tracks with a dot at the one `audio:` would choose, Back returns to the
       menu, and OK on another track starts the film with it (the player's audio menu shows it). A film with
       a single audio track has no such entry. The same on a show card that plays at once (e.g. "Recently
@@ -85,9 +85,9 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Pause screen (a6fabf4)
 
-- [ ] On pause, title, clock and "ends at … · … left" show at the top, and the controls stay until playback
+- [x] On pause, title, clock and "ends at … · … left" show at the top, and the controls stay until playback
       goes on; the clock is right (time zone of media-pc) and moves on while paused.
-- [ ] After 5 minutes paused, or on the start page, the picture dims; the next key of the remote only brings
+- [x] After 5 minutes paused, or on the start page, the picture dims; the next key of the remote only brings
       it back (a paused video stays paused).
 
 ## Previous and next (4ee9f92, 9f947bb)
@@ -99,7 +99,7 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
       chapter), and after the last / before the first one to the next / previous episode.
 - [x] An episode has "Previous episode" at the left end and "Next episode" at the right end of the buttons
       (if there is one), and they start that one; ⏮/⏭ only show in videos with chapters.
-- [ ] In the credits (Intro Skipper), only "Next episode" shows at the bottom right, OK starts it and the
+- [x] In the credits (Intro Skipper), only "Next episode" shows at the bottom right, OK starts it and the
       episode counts as watched; another key brings the other buttons.
 - [x] The phone's fast forward and rewind buttons seek by 10 s.
 
@@ -145,6 +145,10 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 - [ ] Optional: `forced_subtitles: off` in `/etc/clayfin/config.yml` starts it without subtitles.
 
 ## Later, not urgent
+
+- [ ] Wake-on-LAN of the server (no server that sleeps yet): with `server_mac:` in `/etc/clayfin/config.yml`
+      and the server asleep, Clayfin shows "Waking up the server …" and then the start page
+      (`journalctl _UID=1001`: `wake-on-lan: sent to the server`).
 
 - [ ] The tilt wheel of the wireless mouse scrolls nothing in YouTube (c87e520, installed on media-pc):
       `journalctl _UID=1001` shows `key-proxy: event2 (event2) (pointer, no mouse)`, the receiver's media
