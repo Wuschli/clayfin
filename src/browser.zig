@@ -12,6 +12,7 @@ const Picker = picker_page.Picker;
 const profiles = @import("profiles.zig");
 const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
+const drawnWidth = @import("text.zig").drawnWidth;
 const textWidth = @import("text.zig").drawnWidth;
 const pause = @import("pause.zig");
 const clock = @import("clock.zig");
@@ -1412,13 +1413,23 @@ pub const Browser = struct {
     }
 
     const row_title_h = 40;
-    const search_w = 56; // search button, as high as the libraries
+    const search_w = 45; // search button, as high as the libraries
     const card_gap = 12;
     const frame_w = 4; // border around the selected card
 
+    /// Libraries are as wide as their names, with about the room around them
+    /// that the search button has around its icon. In units.
+    const library_pad = 14;
+    const library_text = 17;
+    fn libraryWidth(item: jellyfin.Item, s: f32) f32 {
+        const name = item.Name orelse "?";
+        const text_w = drawnWidth(name, library_text * s) / s;
+        return std.math.clamp(text_w + 2 * library_pad, search_w, 260);
+    }
+
     fn cardSize(kind: RowKind) struct { w: f32, h: f32, labels: f32 } {
         return switch (kind) {
-            .libraries => .{ .w = 200, .h = 56, .labels = 0 },
+            .libraries => .{ .w = 160, .h = search_w, .labels = 0 }, // w: on average
             .wide => .{ .w = 240, .h = 135, .labels = 66 },
             .posters => .{ .w = 140, .h = 210, .labels = 66 },
         };
@@ -1465,7 +1476,18 @@ pub const Browser = struct {
         const room = if (libraries) @max(inner - buttons * ((search_w + 2 * frame_w) * s + gap), 1) else inner;
         const fits: usize = @intFromFloat(@max((room / s + card_gap) / step, 1));
         self.row_fits[@intFromEnum(row.kind)] = fits;
-        row.scroll.update(step * @as(f32, @floatFromInt(row.selected -| fits / 2)), step * @as(f32, @floatFromInt(row.items.len -| fits)));
+        if (libraries) {
+            // Of different widths: the selected one as near the middle as it goes.
+            var total: f32 = 0;
+            var selected_mid: f32 = 0;
+            for (row.items, 0..) |item, n| {
+                const card_w = libraryWidth(item, s) + 2 * frame_w;
+                if (n == row.selected) selected_mid = total + card_w / 2;
+                total += card_w + card_gap;
+            }
+            const last = @max(total - card_gap - room / s, 0);
+            row.scroll.update(@max(selected_mid - room / s / 2, 0), last);
+        } else row.scroll.update(step * @as(f32, @floatFromInt(row.selected -| fits / 2)), step * @as(f32, @floatFromInt(row.items.len -| fits)));
 
         var outer = ui.box(edge, rowHeight(row.*) * s, ui.none, 0);
         outer.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
@@ -1479,7 +1501,9 @@ pub const Browser = struct {
         defer ui.close();
         // Beyond the margin, so it is visible that the row goes on.
         const view = if (libraries) room else edge;
-        const window = row.scroll.window(step, view / s, row.items.len);
+        // Libraries are few: all of them, the clip hides the rest.
+        var window = row.scroll.window(step, view / s, row.items.len);
+        if (libraries) window = .{ .first = 0, .end = row.items.len, .hidden = row.scroll.position };
         var cards = ui.box(view, (rowHeight(row.*) - row_title_h) * s, ui.none, 0);
         cards.layout.childGap = @intFromFloat(gap);
         ui.openClip(cards, -window.hidden * s, 0);
@@ -1537,7 +1561,7 @@ pub const Browser = struct {
         face.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
         ui.open(face);
         defer ui.close();
-        ui.icon(.search, 26 * s, ui.white);
+        ui.icon(.search, 21 * s, ui.white);
     }
 
     /// The picture of the user, to switch to another profile.
@@ -1560,13 +1584,13 @@ pub const Browser = struct {
         }
         ui.open(face);
         defer ui.close();
-        if (image == null) ui.icon(.profile, 26 * s, ui.white);
+        if (image == null) ui.icon(.profile, 21 * s, ui.white);
     }
 
     fn card(self: *Browser, row: jellyfin.Row, item: jellyfin.Item, active: bool, target: mouse.Target, s: f32) void {
         const a = self.frame.allocator();
         const size = cardSize(row.kind);
-        const w = size.w * s;
+        const w = (if (row.kind == .libraries) libraryWidth(item, s) else size.w) * s;
         const h = size.h * s;
         const b = frame_w * s;
 
@@ -1584,7 +1608,7 @@ pub const Browser = struct {
         const name = item.Name orelse "?";
         if (row.kind == .libraries) {
             ui.open(picture);
-            ui.text(fit(a, name, 20 * s, w - 16 * s), 20 * s, ui.white);
+            ui.text(fit(a, name, library_text * s, w - 2 * library_pad * s), library_text * s, ui.white);
             ui.close();
             ui.close();
             return;
