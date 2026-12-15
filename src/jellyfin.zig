@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Small Jellyfin client: login, listings, images, stream URLs.
 //! Calls block, but may run on several threads at once.
 const std = @import("std");

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Runs Clayfin, and the apps chosen in it (apps.yml): Clayfin quits with code
 # 10 and leaves the command in $CLAYFIN_LAUNCH (on a second line the keys the
 # app remaps, on a third "mouse on" or "mouse off"), then the app gets the

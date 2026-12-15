@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Minimal Clay renderer: rounded rectangles, images, text and icons, one draw
 //! call per quad.
 const std = @import("std");

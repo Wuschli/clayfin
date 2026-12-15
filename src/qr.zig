@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! QR codes for short texts, such as an address for the phone: byte mode,
 //! error correction level M, versions 1 to 10 (up to 213 bytes). Follows
 //! ISO/IEC 18004; no allocation.

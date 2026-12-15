@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Start page with covers, and below it the library browser: a stack of
 //! lists. Everything is loaded in the background.
 const std = @import("std");

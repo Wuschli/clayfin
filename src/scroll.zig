@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Scroll position. It follows the selection until the mouse takes over, which
 //! moves it smoothly. All lengths are in units of the layout, not in pixels.
 const std = @import("std");

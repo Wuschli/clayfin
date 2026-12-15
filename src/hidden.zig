@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Shows removed from Next Up. Jellyfin cannot do that, so it only affects
 //! Clayfin. A show is back as soon as one of its episodes is played here, or
 //! if it was continued elsewhere, so that another episode is next. Each

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Search page: a text field, an on-screen keyboard for remotes and the results.
 //! The text can also be typed on a real keyboard.
 const std = @import("std");

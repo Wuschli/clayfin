@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Shorthands for declaring Clay elements.
 const std = @import("std");
 const c = @import("c");

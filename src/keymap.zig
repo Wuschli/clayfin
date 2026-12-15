@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Key bindings with a small YAML subset: sections with `action: [Key, Key]`.
 //! Keys have SDL names. Those SDL does not know are bound by the code of the
 //! system: `KEY_SEARCH` as in Linux, or `raw 217` everywhere. `hold Key` is

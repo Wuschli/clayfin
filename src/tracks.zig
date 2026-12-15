@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Audio and subtitle tracks of the current video, and the menu to choose one.
 //! At the start the menu can also ask, when no preferred language fits.
 const std = @import("std");

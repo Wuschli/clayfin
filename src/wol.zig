@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Wake-on-LAN: the magic packet that switches on a machine in standby,
 //! sent as a UDP broadcast on the local network.
 const std = @import("std");

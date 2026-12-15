@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Starts Clayfin with the power key. Quitting is up to Clayfin itself
 # (quit: [Power] in keys.yml); this only helps out if it hangs.
 set -u

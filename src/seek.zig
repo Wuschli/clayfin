@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Finding a place in a video: seeks with the keys gather while they come
 //! quickly, a preview above the bar shows where they land (Jellyfin's
 //! trickplay thumbnail, the time and the chapter), and chapters are marked.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Volume control with a small indicator in the top right corner. It sets the
 //! volume of the system (PipeWire's default output, through `wpctl`), so apps
 //! started from Clayfin play at the same volume and the system keeps it. Without

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Clayfin as a target of "Play on" in the Jellyfin apps: a websocket to the
 //! server brings the commands of another device (a phone), and the main loop
 //! carries them out. The reports of what plays go out as before (reporter.zig).

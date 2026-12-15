@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Other programs, such as a browser for YouTube, from a file with lines
 //! `Name: command`, or `Name:` followed by indented `command:`, `image:`,
 //! `keys:`, `mouse:` and `users:`. In the command, `{user}` and `{user_id}`

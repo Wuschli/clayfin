@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Languages of audio and subtitle tracks, and the choice of a track by a list
 //! of preferred languages. The config takes short codes (`de`), files and
 //! Jellyfin use ISO 639-2 (`ger`, `deu`) or tags with a region (`de-DE`).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Covers and trickplay tiles: loaded and decoded in the background, kept as
 //! GL textures. Most come from the server, those of apps from disk.
 const std = @import("std");

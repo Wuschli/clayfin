@@ -36,7 +36,7 @@ Yes, with modest expectations.
 ### License and attribution
 
 - [x] Add `LICENSE` with the text of the GPL-3.0, and in the README "GPL-3.0-or-later".
-- [ ] Optional: an SPDX line (`// SPDX-License-Identifier: GPL-3.0-or-later`) at the top of each file in
+- [x] Optional: an SPDX line (`// SPDX-License-Identifier: GPL-3.0-or-later`) at the top of each file in
   `src/` and `deploy/`.
 - [x] The note on AI generation near the top of the README (right below the first sentence, not in a
   footnote): written by Claude through Claude Code, directed, tested and used daily by the owner. The

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Small files in ~/.local/state/clayfin that outlive a restart.
 const std = @import("std");
 

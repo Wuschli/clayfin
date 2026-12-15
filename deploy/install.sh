@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Installs the finished build. Run as root from the project directory.
 # Starts and enables nothing; existing settings in /etc/clayfin are kept.
 set -eu

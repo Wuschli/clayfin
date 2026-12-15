@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Playback statistics for debugging: measures how long each video frame
 //! stays on the screen and shows mpv's own counters. Also logged every second.
 const std = @import("std");

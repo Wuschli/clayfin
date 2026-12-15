@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Which refresh rate of the display fits a video: one at which every frame is
 //! shown equally long. Films at 23.976 fps on a 60 Hz display show every
 //! other frame longer (3:2), which makes slow pans judder. Without `c`, so

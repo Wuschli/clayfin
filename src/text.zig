@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Glyphs from FreeType, cached in one GL texture. Fonts come from fontconfig,
 //! the icons from an icon font (icons.zig).
 const std = @import("std");

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The icons Clayfin shows, and which glyph of the icon font draws each of
 //! them. The font is Lucide (built in) unless `icon_font` in config.yml names
 //! another one; `icons:` there picks other glyphs. Drawn by text.zig.

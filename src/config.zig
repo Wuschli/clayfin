@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Jellyfin server, login, preferred languages and more from a `key: value` file.
 const std = @import("std");
 const language = @import("language.zig");

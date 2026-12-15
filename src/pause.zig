@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! While a video is paused: what plays, the clock and when it would end, quietly
 //! at the top. After a while without a key, paused or on the start page, the
 //! picture dims against burn-in; the next key only brings it back.

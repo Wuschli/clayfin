@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The page "Who is watching?": a card for each profile of this box, and one
 //! to add a profile with Quick Connect. Names and pictures come from the
 //! server in the background, with each profile's own token; a profile whose

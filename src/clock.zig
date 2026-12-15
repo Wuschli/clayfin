@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Times of day and lengths as they are shown: "22:41", "1 h 52 min".
 const std = @import("std");
 

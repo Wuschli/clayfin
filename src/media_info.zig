@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Technical details of a video file, like "Media Info" in Jellyfin's web client.
 const std = @import("std");
 const c = @import("c");

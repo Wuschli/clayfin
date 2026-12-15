@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `tv --volume-overlay`, run by deploy/session.sh while an app runs. It reads
 //! volume keys from stdin, one action a line (volume_up, volume_down, mute),
 //! changes the system's volume as Clayfin does and shows Clayfin's indicator

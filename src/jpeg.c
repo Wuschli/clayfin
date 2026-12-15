@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Decodes JPEG with libjpeg, for the trickplay tiles. In C because libjpeg
 // reports errors with longjmp.
 #include <setjmp.h>

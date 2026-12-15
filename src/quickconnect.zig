@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Logging in with Quick Connect: shows a code that is entered in another
 //! Jellyfin app, in the background until it was entered.
 const std = @import("std");

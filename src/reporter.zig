@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tells Jellyfin in the background what is playing and how far. Another
 //! device that controls Clayfin shows what these reports say.
 const std = @import("std");

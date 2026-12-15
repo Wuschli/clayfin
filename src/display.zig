@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Switches the display to a refresh rate that fits the video while it plays
 //! (`refresh_rate: match` in config.yml, only with --drm), and back to the
 //! normal mode afterwards. Always the same resolution. The TV goes black for

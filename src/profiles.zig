@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The Jellyfin users that signed in on this box with Quick Connect, each with
 //! its own token, and which of them was used last. Kept in
 //! ~/.local/state/clayfin/profiles, only readable by the user:

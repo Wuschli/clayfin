@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Finds out what the mouse points at. While an element is declared, `spot`
 //! makes it clickable; the latest one is on top of the others.
 const std = @import("std");
