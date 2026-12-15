@@ -309,7 +309,11 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
         mouse.stale = true;
     } else {
         const appeared = showOverlay();
-        if (appeared and a == .down) row = .buttons;
+        // Up and down bring up the controls with the buttons focused.
+        if (appeared and (a == .up or a == .down)) {
+            row = .buttons;
+            return true;
+        }
         const in_menu = switch (a) {
             .play_pause, .previous, .next => false, // always work
             else => tracks.isOpen(),

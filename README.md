@@ -145,6 +145,8 @@ the progress bar can be dragged and the wheel changes the volume. `--tv` turns t
 
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
+While the controls are hidden, Up and Down bring them up with play/pause focused, and so does pausing with
+Space or the remote's play/pause key.
 Seeks gather while the keys come quickly, and mpv jumps 0.75 s after the last one. Meanwhile a preview above the
 bar shows where it lands: the time, the chapter and a thumbnail, if the library has trickplay images (Jellyfin:
 library → Manage → "Enable trickplay image extraction"). Up/Down then jump to the next or previous chapter
