@@ -1,8 +1,17 @@
 # Setup
 
-Needs Zig 0.16.0, SDL3 3.4 or newer, libmpv with gpu-next in the render API, GLES 3.0, FreeType and
+Needs Zig 0.16, SDL3 3.4 or newer, libmpv with gpu-next in the render API, GLES 3.0, FreeType and
 Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the program;
 `vendor/lucide/update.sh [VERSION]` fetches another version). The steps are for Debian 13.
+
+- **Zig 0.16.x exactly.** Zig changes from version to version; `build.zig` stops with a clear message on
+  any other version.
+- **A patched libmpv.** Clayfin renders video through mpv's gpu-next renderer in the render API
+  (`MPV_RENDER_API_TYPE_OPENGL_NEXT`). That comes from mpv's pull request
+  [#18607](https://github.com/mpv-player/mpv/pull/18607), which is not merged yet, so no distribution's
+  libmpv has it, and Clayfin does not build against one. The submodule `mpv` points at that pull request's
+  commit (GitHub serves it to `git submodule update` like any other), and `build-mpv.sh` builds it with
+  libplacebo into `mpv-next/`. Once the pull request is merged and released, the system's libmpv will do.
 
 1. Install the packages, and Zig 0.16.0 from ziglang.org:
 
@@ -14,7 +23,8 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
          libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
          libswresample-dev libswscale-dev libass-dev libfreetype-dev \
          libfontconfig-dev libx11-dev libxext-dev libjpeg62-turbo-dev xwayland \
-         libdrm-tests evtest
+         libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev \
+         libxkbcommon-dev libdrm-tests evtest
 
 2. Build SDL (Debian's is too old) and libmpv (the submodule `mpv`, at PR #18607: gpu-next in the render
    API). Run `./build-mpv.sh` again whenever mpv changes:
@@ -26,6 +36,8 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
    the gpu-next render API:
 
        zig build -Doptimize=ReleaseSafe
+
+   `zig build test` runs the unit tests.
 
 4. Put the address of the Jellyfin server into `config.yml` (all settings: [config.md](config.md)):
 

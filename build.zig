@@ -1,4 +1,12 @@
 const std = @import("std");
+const builtin = @import("builtin");
+
+// Zig changes from version to version; Clayfin is written for 0.16.
+comptime {
+    const v = builtin.zig_version;
+    if (v.major != 0 or v.minor != 16)
+        @compileError(std.fmt.comptimePrint("Clayfin needs Zig 0.16.x, this is {d}.{d}.{d}", .{ v.major, v.minor, v.patch }));
+}
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -45,6 +53,12 @@ pub fn build(b: *std.Build) void {
     if (mpv_lib) |lib| run.setEnvironmentVariable("LD_LIBRARY_PATH", lib);
     if (b.args) |args| run.addArgs(args);
     b.step("run", "Run the app").dependOn(&run.step);
+
+    // The unit tests of the files main.zig names in its test block.
+    const tests = b.addTest(.{ .root_module = mod });
+    const run_tests = b.addRunArtifact(tests);
+    if (mpv_lib) |lib| run_tests.setEnvironmentVariable("LD_LIBRARY_PATH", lib);
+    b.step("test", "Run the unit tests").dependOn(&run_tests.step);
 }
 
 /// Builds against the libmpv of build-mpv.sh in mpv-next/, if it is there: the

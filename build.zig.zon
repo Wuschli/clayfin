@@ -1,0 +1,13 @@
+.{
+    .name = .clayfin,
+    .version = "0.0.0",
+    .fingerprint = 0xb80edceff5701b3b,
+    .minimum_zig_version = "0.16.0",
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "vendor",
+        "LICENSE",
+    },
+}

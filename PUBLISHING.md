@@ -93,16 +93,22 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 
 ### The build must work for others
 
-- [ ] **The patched libmpv is the biggest hurdle.** `build-mpv.sh` builds the commit in the `mpv` submodule,
+- [x] **The patched libmpv is the biggest hurdle.** `build-mpv.sh` builds the commit in the `mpv` submodule,
   which comes from the unmerged PR #18607 (gpu-next in the render API) and is not on any branch of
   mpv-player/mpv. Test whether a fresh clone gets it at all (`git clone --recursive` in an empty directory).
   If not: point the submodule at a fork that holds the branch, or fetch `refs/pull/18607/head` in
   `build-mpv.sh`. Follow the PR; once it is merged, the system's libmpv may be enough.
-- [ ] Say clearly what Clayfin needs from mpv and what happens without it (does it build against a normal
+  Done: a fresh `git clone --recursive` gets it; GitHub serves the commit, which is the PR's head
+  (`refs/pull/18607/head`). Risk left: if the PR is force-pushed, the old commit may one day no longer be
+  served; then a fork holding the branch is the fix.
+- [x] Say clearly what Clayfin needs from mpv and what happens without it (does it build against a normal
   libmpv at all?).
-- [ ] Zig 0.16.0 exactly: Zig changes from version to version. Name it prominently, ideally with
+  Done: it needs `MPV_RENDER_API_TYPE_OPENGL_NEXT` and does not build without it; said in `docs/setup.md`.
+- [x] Zig 0.16.0 exactly: Zig changes from version to version. Name it prominently, ideally with
   `minimum_zig_version` in a `build.zig.zon`.
-- [ ] `zig build test`: add a test step, so others (and CI) can run the unit tests.
+  Done: `build.zig.zon` has it, but Zig does not enforce it for the project itself, so `build.zig` also
+  stops with a clear message on anything but 0.16.x.
+- [x] `zig build test`: add a test step, so others (and CI) can run the unit tests.
 - [ ] CI: a GitHub Actions workflow that builds on Debian 13 (with `build-sdl.sh` and `build-mpv.sh`, cached)
   and runs the tests. Catches a broken build before users do.
 - [x] The program is called `tv`. Rename it to `clayfin` (binary, `/opt/clayfin/bin/tv`, service file,
@@ -177,6 +183,9 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 1. Decide what happens to the history (name and license are decided).
 2. Remove and change the personal files, rename `tv`, fix the installation (user, HDMI script, uninstall).
 3. Test a fresh clone and a build on a clean Debian 13 (VM or container), following only the README.
+   Done for the build (container, 2026-12-15): `docs/setup.md` steps 1 to 3 work after adding the X11
+   packages SDL needs, which were missing from the list. Not tested there: running it (no GPU in the
+   container) and `install.sh`.
 4. README for users, example config, screenshots.
 5. Rewrite the history if chosen, push to a new GitHub repository, tag 0.1.0, release with a tarball.
 6. CI, issue templates and the rest afterwards.

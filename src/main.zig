@@ -1517,3 +1517,24 @@ pub fn main(init: std.process.Init) !u8 {
     // The defers still run: the position is reported, the volume saved.
     return exit_code;
 }
+
+// `zig build test`: the files with unit tests.
+test {
+    _ = @import("apps.zig");
+    _ = @import("clock.zig");
+    _ = @import("config.zig");
+    _ = @import("hidden.zig");
+    _ = @import("icons.zig");
+    _ = @import("jellyfin.zig");
+    _ = @import("keyproxy.zig");
+    _ = @import("language.zig");
+    _ = @import("profiles.zig");
+    _ = @import("qr.zig");
+    _ = @import("refresh.zig");
+    _ = @import("remote.zig");
+    _ = @import("scroll.zig");
+    _ = @import("stats.zig");
+    _ = @import("tracks.zig");
+    _ = @import("volume.zig");
+    _ = @import("wol.zig");
+}

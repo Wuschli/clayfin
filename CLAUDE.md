@@ -46,7 +46,8 @@ mock server on 127.0.0.1 answers the few endpoints Clayfin uses.
   key names (`Down`, `Return`), held keys, raw system codes, text input, mouse moves, clicks, drags,
   wheel steps and pauses.
 - ffmpeg turns the frames into one contact sheet, which is then looked at.
-- Unit tests: `zig test src/<file>.zig` for files without `c` imports; there is no `zig build test`.
+- Unit tests: `zig build test` (the files listed in the test block at the end of `src/main.zig`; a new
+  file with tests goes there).
 
 # Push and deploy
 
