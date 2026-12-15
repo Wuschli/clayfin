@@ -1,6 +1,7 @@
 //! Other programs, such as a browser for YouTube, from a file with lines
 //! `Name: command`, or `Name:` followed by indented `command:`, `image:`,
-//! `keys:` and `mouse:`. Clayfin does not start them itself: it hands the command to the
+//! `keys:`, `mouse:` and `users:`. In the command, `{user}` and `{user_id}`
+//! stand for the Jellyfin user in use. Clayfin does not start them itself: it hands the command to the
 //! script around it (deploy/session.sh) and quits, so the program gets the
 //! screen and the input. The script starts Clayfin again afterwards.
 const std = @import("std");
@@ -15,7 +16,12 @@ pub const App = struct {
     keys: []const u8 = "",
     /// Whether the app gets the mouse; null: as Clayfin (`--tv` is without).
     mouse: ?bool = null,
+    /// The Jellyfin users that see it, as "john-doe, anna". Empty: everyone.
+    users: []const u8 = "",
 };
+
+/// The Jellyfin user in use, for `users:` and the command.
+pub const User = struct { name: []const u8, id: []const u8 };
 
 /// Clayfin quits with this code when an app should run.
 pub const exit_code = 10;
@@ -60,6 +66,8 @@ fn parse(arena: std.mem.Allocator, text: []const u8) ![]const App {
                 app.image = value;
             } else if (std.mem.eql(u8, key, "keys")) {
                 app.keys = value;
+            } else if (std.mem.eql(u8, key, "users")) {
+                app.users = value;
             } else if (std.mem.eql(u8, key, "mouse")) {
                 app.mouse = parseSwitch(value) orelse blk: {
                     std.log.warn("apps line {d}: mouse is on or off", .{number});
@@ -117,6 +125,22 @@ pub fn load(io: std.Io, arena: std.mem.Allocator, path: []const u8, environ: *co
     if (list.len > 0 and handover == null) std.log.info("apps need deploy/session.sh, so they are hidden", .{});
 }
 
+/// Whether the user (by Jellyfin name, case ignored) sees the app.
+pub fn visibleFor(index: usize, name: []const u8) bool {
+    if (index >= list.len) return false;
+    return forUser(list[index], name);
+}
+
+fn forUser(app: App, name: []const u8) bool {
+    const users = std.mem.trim(u8, app.users, " \t[]");
+    if (users.len == 0) return true;
+    var names = std.mem.splitScalar(u8, users, ',');
+    while (names.next()) |raw| {
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, raw, " \t\"'"), name)) return true;
+    }
+    return false;
+}
+
 /// Covers with this prefix are read from disk instead of the server.
 pub const file_prefix = "file:";
 
@@ -146,12 +170,12 @@ pub const LinuxCode = *const fn (name: []const u8) ?u32;
 
 /// Hands the command over. Afterwards Clayfin has to quit with `exit_code`.
 /// `mouse`: whether Clayfin uses the mouse, for apps that do not say.
-pub fn launch(io: std.Io, index: usize, mouse: bool, linux_code: LinuxCode) !void {
+pub fn launch(io: std.Io, index: usize, mouse: bool, linux_code: LinuxCode, user: User) !void {
     const path = handover orelse return error.NoHandover;
     if (index >= list.len) return error.NoSuchApp;
     var buf: [8192]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
-    try handoverText(&w, list[index], mouse, linux_code);
+    try handoverText(&w, list[index], mouse, linux_code, user);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = w.buffered() });
 }
 
@@ -159,11 +183,43 @@ pub fn launch(io: std.Io, index: usize, mouse: bool, linux_code: LinuxCode) !voi
 /// for the key proxy (keyproxy.zig), 0 is no key; "mouse on" or "mouse off".
 /// The script only knows codes: Linux's key names are in a header it may not
 /// have.
-fn handoverText(w: *std.Io.Writer, app: App, mouse: bool, linux_code: LinuxCode) !void {
-    try w.writeAll(app.command);
+fn handoverText(w: *std.Io.Writer, app: App, mouse: bool, linux_code: LinuxCode, user: User) !void {
+    try writeCommand(w, app.command, user);
     try w.writeByte('\n');
     try writeKeys(w, app, linux_code);
     try w.print("\nmouse {s}\n", .{if (app.mouse orelse mouse) "on" else "off"});
+}
+
+/// With `{user}` as a name that is safe in the shell and in paths, and
+/// `{user_id}` (hexadecimal) as it is.
+fn writeCommand(w: *std.Io.Writer, command: []const u8, user: User) !void {
+    var rest = command;
+    while (std.mem.indexOfScalar(u8, rest, '{')) |at| {
+        try w.writeAll(rest[0..at]);
+        rest = rest[at..];
+        if (std.mem.startsWith(u8, rest, "{user}")) {
+            try writeSafeName(w, if (user.name.len > 0) user.name else user.id);
+            rest = rest["{user}".len..];
+        } else if (std.mem.startsWith(u8, rest, "{user_id}")) {
+            try writeSafeName(w, user.id);
+            rest = rest["{user_id}".len..];
+        } else {
+            try w.writeByte('{');
+            rest = rest[1..];
+        }
+    }
+    try w.writeAll(rest);
+}
+
+/// Lower-case letters, digits, `-` and `_`; any other character becomes `_`.
+fn writeSafeName(w: *std.Io.Writer, name: []const u8) !void {
+    if (name.len == 0) return w.writeAll("_");
+    for (name) |byte| {
+        // One `_` for a character of several bytes.
+        if (byte & 0xc0 == 0x80) continue;
+        const safe = std.ascii.isAlphanumeric(byte) or byte == '-' or byte == '_';
+        try w.writeByte(if (safe) std.ascii.toLower(byte) else '_');
+    }
 }
 
 fn writeKeys(w: *std.Io.Writer, app: App, linux_code: LinuxCode) !void {
@@ -207,6 +263,7 @@ test parse {
         \\  image: tube.png
         \\  keys: KEY_SELECT=KEY_ENTER
         \\  mouse: On
+        \\  users: John-Doe, anna
         \\  command: chrome https://tube.example/
         \\No command:
         \\  image: x.png
@@ -224,7 +281,21 @@ test parse {
     try std.testing.expectEqualStrings("", apps[0].keys);
     try std.testing.expectEqual(true, apps[2].mouse);
     try std.testing.expectEqual(null, apps[0].mouse);
+    try std.testing.expect(forUser(apps[0], "anyone"));
+    try std.testing.expect(forUser(apps[2], "john-doe") and forUser(apps[2], "Anna") and !forUser(apps[2], "kid"));
 }
+
+test writeCommand {
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try writeCommand(&w, "chrome --user-data-dir=$HOME/c/{user} ${HOME} {user_id} {x", .{ .name = "Jürgen Ö'Neil", .id = "ab12" });
+    try std.testing.expectEqualStrings("chrome --user-data-dir=$HOME/c/j_rgen___neil ${HOME} ab12 {x", w.buffered());
+    w = .fixed(&buf);
+    try writeCommand(&w, "{user}", .{ .name = "", .id = "ab12" });
+    try std.testing.expectEqualStrings("ab12", w.buffered());
+}
+
+const test_user: User = .{ .name = "t", .id = "1" };
 
 fn testCode(name: []const u8) ?u32 {
     if (std.mem.eql(u8, name, "KEY_SELECT")) return 353;
@@ -236,11 +307,11 @@ fn testCode(name: []const u8) ?u32 {
 test handoverText {
     var buf: [256]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
-    try handoverText(&w, .{ .name = "A", .command = "cage -- x" }, false, testCode);
+    try handoverText(&w, .{ .name = "A", .command = "cage -- x" }, false, testCode, test_user);
     try std.testing.expectEqualStrings("cage -- x\n\nmouse off\n", w.buffered());
 
     w = .fixed(&buf);
-    try handoverText(&w, .{ .name = "A", .command = "cage -- x", .mouse = false }, true, testCode);
+    try handoverText(&w, .{ .name = "A", .command = "cage -- x", .mouse = false }, true, testCode, test_user);
     try std.testing.expectEqualStrings("cage -- x\n\nmouse off\n", w.buffered());
 
     w = .fixed(&buf);
@@ -249,6 +320,6 @@ test handoverText {
         .command = "cage -- x",
         .keys = "[KEY_SELECT = KEY_ENTER, KEY_NOPE=KEY_ENTER, KEY_BACK, KEY_BACK=none, KEY_SELECT=Return,]",
         .mouse = true,
-    }, false, testCode);
+    }, false, testCode, test_user);
     try std.testing.expectEqualStrings("cage -- x\n353=28 158=0\nmouse on\n", w.buffered());
 }

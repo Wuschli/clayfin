@@ -1366,7 +1366,7 @@ pub fn main(init: std.process.Init) !u8 {
             };
         }
         if (browser.takeLaunch()) |i| {
-            if (apps.launch(init.io, i, mouse.enabled, keymap.linuxCode)) {
+            if (apps.launch(init.io, i, mouse.enabled, keymap.linuxCode, browser.appUser())) {
                 exit_code = apps.exit_code;
                 running = false;
                 continue;

@@ -44,7 +44,7 @@ What is built but not yet confirmed on the TV is listed in `CHECKS.md`.
 
 - [x] Profiles: several Jellyfin users on one Clayfin, each added once with Quick Connect, picked at the
       start or a default one started automatically (`config.yml`), switched from the start page (see below).
-- [ ] Apps per profile: `users:` per app in `apps.yml`, and `{user}` in the command, e.g. for a Chrome
+- [x] Apps per profile: `users:` per app in `apps.yml`, and `{user}` in the command, e.g. for a Chrome
       profile (a YouTube login) per Jellyfin user (see below).
 
 To evaluate:
@@ -206,6 +206,9 @@ its own list of profiles instead of asking the server for users.
 - The YouTube login on the TV now lives in Chrome's default profile of user `tv`
   (`~/.config/google-chrome`); for the first profile it can be moved to that profile's folder instead of
   logging in again (to tell the user, Clayfin does not move it).
+- Done this way (`src/apps.zig`): Clayfin replaces the placeholders before the handover, so
+  `deploy/session.sh` is unchanged. The user's name comes with the start page (`/Users/{id}`); with an empty
+  name `{user}` is the id. Other `{…}` stay as they are (`${HOME}` works).
 
 ## HDMI-CEC
 

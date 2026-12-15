@@ -141,15 +141,17 @@ fn appIndex(item: jellyfin.Item) ?usize {
     return std.fmt.parseInt(usize, item.Id["app:".len..], 10) catch null;
 }
 
-/// Adds the apps as a row of their own, before what was recently added.
+/// Adds the apps the user may see as a row of their own, before what was
+/// recently added.
 fn addApps(home: *jellyfin.Home) !void {
     const list = apps.all();
-    if (list.len == 0) return;
     const a = home.arena.allocator();
-    const items = try a.alloc(jellyfin.Item, list.len);
-    for (list, items, 0..) |app, *item, i| {
-        item.* = .{ .Id = try std.fmt.allocPrint(a, "app:{d}", .{i}), .Name = app.name, .Type = "App" };
+    var items: std.ArrayList(jellyfin.Item) = .empty;
+    for (list, 0..) |app, i| {
+        if (!apps.visibleFor(i, home.user.Name)) continue;
+        try items.append(a, .{ .Id = try std.fmt.allocPrint(a, "app:{d}", .{i}), .Name = app.name, .Type = "App" });
     }
+    if (items.items.len == 0) return;
     var at = home.rows.len;
     for (home.rows, 0..) |row, i| if (row.latest) {
         at = i;
@@ -157,7 +159,7 @@ fn addApps(home: *jellyfin.Home) !void {
     };
     const rows = try a.alloc(jellyfin.Row, home.rows.len + 1);
     @memcpy(rows[0..at], home.rows[0..at]);
-    rows[at] = .{ .title = "Apps", .kind = .wide, .items = items };
+    rows[at] = .{ .title = "Apps", .kind = .wide, .items = items.items };
     @memcpy(rows[at + 1 ..], home.rows[at..]);
     home.rows = rows;
 }
@@ -568,6 +570,12 @@ pub const Browser = struct {
                 .reset => item.played(),
             } };
         }
+    }
+
+    /// Who starts the app, for its command.
+    pub fn appUser(self: *Browser) apps.User {
+        const name = if (self.home) |home| home.user.Name else "";
+        return .{ .name = name, .id = self.client.userId() orelse "" };
     }
 
     /// The video to play, once after it was chosen. The caller owns it.

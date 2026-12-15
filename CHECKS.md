@@ -23,6 +23,12 @@ there, and remove it when the whole section is done. State of media-pc on 2026-1
 
 ## Not yet on media-pc
 
+- [ ] Apps per profile: in `/etc/clayfin/apps.yml`, YouTube's command with
+      `--user-data-dir="$HOME/.local/state/clayfin/chrome/{user}"` (see the repo's `apps.yml`). To keep the
+      YouTube login, first move `/home/tv/.config/google-chrome` to `/home/tv/.local/state/clayfin/chrome/NAME`
+      (NAME: the Jellyfin user, lower case). Each profile then has its own YouTube login; an app with
+      `users: NAME` shows only for that profile.
+
 - [ ] Profiles: only without `username`/`password` in `/etc/clayfin/config.yml` (the login there wins and
       turns them off). The first start takes the existing Quick Connect login as the first profile, with its
       shows removed from Next Up. "My Media" → the picture behind the search button → "Who is watching?" →

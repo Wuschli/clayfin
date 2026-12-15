@@ -13,7 +13,13 @@
 # KEY_SELECT, which Chrome ignores entirely.
 # "mouse: on" or "mouse: off" gives the app the mouse or not. Without it the app
 # does as Clayfin: with --tv (as on the TV) no mouse and no cursor.
+# "users: john-doe, anna" shows the app only to these Jellyfin users (profiles).
+# In the command, {user} is the Jellyfin user in use (lower case, other
+# characters than letters, digits, - and _ become _), {user_id} the user's id:
+# with Chrome's --user-data-dir each profile has its own YouTube login. Chrome's
+# own profile (~/.config/google-chrome) can be moved to the folder of the
+# first user to keep its login.
 # YouTube's TV interface only shows up for a TV browser, hence the user agent.
 YouTube:
   keys: KEY_SELECT=KEY_ENTER
-  command: cage -- google-chrome --ozone-platform=wayland --kiosk --no-first-run --noerrdialogs --user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36" https://www.youtube.com/tv
+  command: cage -- google-chrome --user-data-dir="$HOME/.local/state/clayfin/chrome/{user}" --ozone-platform=wayland --kiosk --no-first-run --noerrdialogs --user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36" https://www.youtube.com/tv

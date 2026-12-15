@@ -202,6 +202,14 @@ An app has the mouse when Clayfin has it, so with `--tv` it gets none: the key p
 mice, touchpads and wheels and passes on only their keys, and the script gives the app a cursor theme whose cursor
 is invisible (`XCURSOR_PATH`), as cage draws a cursor as long as a mouse exists. An indented `mouse: on` or
 `mouse: off` decides it per app, as for a browser that should have the mouse on the TV.
+With profiles, `users: john-doe, anna` (Jellyfin user names) shows an app only to these users; without it, everyone
+sees it. In the command, `{user}` stands for the user in use, made safe for the shell and for paths (lower case,
+other characters than letters, digits, `-` and `_` become `_`), and `{user_id}` for the user's id, so each
+profile can have its own browser profile, and with it its own YouTube login:
+
+    command: cage -- google-chrome --user-data-dir="$HOME/.local/state/clayfin/chrome/{user}" ... https://www.youtube.com/tv
+
+With a login in `config.yml`, both are that user.
 Without the script (as with `./run.sh`) the apps are hidden. An app needs its own display server, such as `cage`.
 On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose apps open as windows.
 
