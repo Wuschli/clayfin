@@ -144,7 +144,7 @@ handle_keys() {
     while true; do
         timeout=()
         if [[ -n $pending ]]; then
-            left=$((deadline - ${EPOCHREALTIME/./}))
+            left=$((deadline - ${EPOCHREALTIME/[.,]/}))
             ((left < 1000)) && left=1000
             timeout=(-t "$((left / 1000000)).$(printf %06d $((left % 1000000)))")
         fi
@@ -158,13 +158,18 @@ handle_keys() {
         ((status == 0)) || return 0
         [[ $line =~ \((KEY_[A-Z0-9_]+)\),\ value\ ([012]) ]] || continue
         key=${BASH_REMATCH[1]}
+        # When a key that can be held went down and up, to see in the journal
+        # how long it was.
+        if [[ -n ${HELD[$key]:-} && ${BASH_REMATCH[2]} != 2 ]]; then
+            if [[ ${BASH_REMATCH[2]} == 1 ]]; then echo "session: $key down"; else echo "session: $key up"; fi
+        fi
         if [[ ${BASH_REMATCH[2]} == 2 ]]; then # held down: only the volume repeats
             [[ ${TAP[$key]:-} == volume_* && $key != "$pending" ]] && act "${TAP[$key]}" "$app" "$key repeated"
         elif [[ ${BASH_REMATCH[2]} == 1 ]]; then
             pending=
             if [[ -n ${HELD[$key]:-} ]]; then
                 pending=$key
-                deadline=$((${EPOCHREALTIME/./} + HOLD_US))
+                deadline=$((${EPOCHREALTIME/[.,]/} + HOLD_US))
             elif [[ -n ${TAP[$key]:-} ]]; then
                 act "${TAP[$key]}" "$app" "$key"
             fi
