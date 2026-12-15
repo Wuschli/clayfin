@@ -92,8 +92,12 @@ Versions follow [Semantic Versioning 2.0.0](https://semver.org) strictly, from v
 - When unsure which part to raise, ask.
 
 Version in `build.zig.zon`, notes in `CHANGELOG.md` (with new keys for `keys.yml`, `mpv.conf`, `apps.yml`).
-The archive is built on Debian 13 (a `debian:trixie` container, following `docs/setup.md`) with
-`./release.sh`; the user uploads it to the GitHub release of the tag `vVERSION`.
+A release, once the user agreed: commit the version and the changelog, tag `vX.Y.Z`, push `main` and the
+tag. CI (`.github/workflows/ci.yml`) builds on Debian 13 and packs the archive with `./release.sh` as an
+artifact (if the tag's run does not start, `gh workflow run CI --ref vX.Y.Z`). Download it
+(`gh run download`), test it in a fresh `debian:trixie` container with only the runtime packages of
+`docs/setup.md`, then `gh release create vX.Y.Z --verify-tag` with notes from the changelog, the source of
+the included mpv, libplacebo and SDL, and the archive's SHA-256.
 
 ## Build and deploy on media-pc
 

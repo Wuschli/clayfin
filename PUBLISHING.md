@@ -188,7 +188,7 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 
 ## GitHub itself
 
-- [ ] Description and topics (`jellyfin`, `jellyfin-client`, `htpc`, `mpv`, `zig`, `kiosk`, `linux`).
+- [x] Description and topics (`jellyfin`, `jellyfin-client`, `htpc`, `mpv`, `zig`, `kiosk`, `linux`).
 - [ ] Issue templates: bug report (hardware, distribution, Jellyfin version, log) and feature request.
 - [x] `CONTRIBUTING.md`, short: how to build, how to test (the throwaway Jellyfin from `CLAUDE.md`, made
   general), code style, that the scope is a TV client and not everything Jellyfin can do.
@@ -211,4 +211,5 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
    container) and `install.sh`.
 4. README for users, example config, screenshots.
 5. Rewrite the history if chosen, push to a new GitHub repository, tag 0.1.0, release with a tarball.
+   Done 2026-12-15: https://github.com/Wuschli/clayfin/releases/tag/v0.1.0 (archive built by CI).
 6. CI, issue templates and the rest afterwards.
