@@ -146,8 +146,8 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 ## What normal users need
 
 - [x] **A README that starts for them.** Today it is a reference for someone who knows the project. Order:
-  1. One sentence what it is, two or three screenshots (start page, player with controls, "Who is watching?")
-     and a short video or GIF. The test shim already saves frames.
+  1. One sentence what it is, two or three screenshots (start page, player with controls, "Who is
+     watching?").
   2. Features in a short list.
   3. What hardware it is known to work on (Intel UHD 630 with VA-API) and what is untested (AMD, Nvidia,
      Raspberry Pi, ARM). Nvidia and the Pi are likely to be asked about first.
@@ -157,7 +157,7 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
      (`journalctl _UID=<uid of tv>`), how to start it by hand for testing.
   Done: screenshots (start page, player, "Who is watching?") in `docs/screenshots`, made with the Blender
   open movies on the test server; features, status and hardware, quick start, documentation links,
-  security; troubleshooting in `docs/troubleshooting.md`. Open: a short video or GIF.
+  security; troubleshooting in `docs/troubleshooting.md`.
 - [x] **Example config files**: `config.example.yml` with every setting commented, next to `keys.yml` and
   `mpv.conf`, which are already examples.
   Done: `config.example.yml`; setup step 4 copies it.
@@ -165,9 +165,12 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
   "try it in a window" section lowers the bar a lot.
   Done: the README's quick start ends with `./run.sh`. The patched libmpv is still needed; only a prebuilt
   release (below) would remove that.
-- [ ] **Releases**: version numbers (tags, `--version`), a `CHANGELOG.md`, and on GitHub Releases ideally a
+- [x] **Releases**: version numbers (tags, `--version`), a `CHANGELOG.md`, and on GitHub Releases ideally a
   prebuilt tarball for Debian 13 / x86_64 with the libraries from `mpv-next/lib` (what `install.sh` already
   copies). That saves users the hour of building mpv. Later perhaps a `.deb`.
+  Done: version in `build.zig.zon` (also sent to Jellyfin), `--version`, `CHANGELOG.md`, `release.sh` packs
+  a built tree laid out like the project, so `deploy/install.sh` works from it; tested in a clean Debian 13
+  with only the runtime packages of `docs/setup.md` ("Installing a release").
 - [x] **Updates**: how to update (what `install.sh` keeps in `/etc/clayfin`, and that new keys in
   `keys.yml` must be added by hand). The release notes should name such keys.
 - [x] **Supported Jellyfin versions**: tested with 10.11; say so.
@@ -187,8 +190,9 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 - [ ] `CONTRIBUTING.md`, short: how to build, how to test (the throwaway Jellyfin from `CLAUDE.md`, made
   general), code style, that the scope is a TV client and not everything Jellyfin can do.
 - [ ] `SECURITY.md`: where to report a security problem privately.
-- [ ] Decide which repository is the main one: GitHub only, or the own git host as the main one with GitHub as a
+- [x] Decide which repository is the main one: GitHub only, or the own git host as the main one with GitHub as a
   mirror (issues and pull requests then arrive on GitHub anyway).
+  Done: GitHub (`origin`, github.com/Wuschli/clayfin); the own git host stays as the remote `selfhosted`.
 - [ ] Optional: announce it once it is ready (r/jellyfin, r/htpc, Jellyfin forum, its list of third-party
   clients).
 

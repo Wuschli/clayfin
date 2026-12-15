@@ -20,3 +20,6 @@ zig-pkg/
 # Kept by the owner, not part of the repository
 /CHECKS.md
 /build_and_deploy.sh
+
+# Release archives (release.sh)
+/clayfin-*.tar.gz

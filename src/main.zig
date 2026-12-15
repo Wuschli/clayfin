@@ -1024,6 +1024,9 @@ pub fn main(init: std.process.Init) !u8 {
             stats.visible = true;
         } else if (std.mem.eql(u8, arg, "--config")) {
             config_path = args.next() orelse return error.MissingConfigPath;
+        } else if (std.mem.eql(u8, arg, "--version")) {
+            try std.Io.File.stdout().writeStreamingAll(init.io, "clayfin " ++ @import("build_options").version ++ "\n");
+            return 0;
         } else {
             std.log.err("unknown argument '{s}'", .{arg});
             std.process.exit(2);

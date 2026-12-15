@@ -59,7 +59,41 @@ Work happens on `main`. Commit and push only after the user agreed:
 
     git push origin HEAD:main
 
+`origin` is the public repository on GitHub (github.com/Wuschli/clayfin); the user's own git host is the
+remote `selfhosted`, pushed to only when the user asks.
+
 If the git remote answers slowly, wait instead of starting a second push, and check whether the push already arrived (`git fetch`, then compare `origin/main` with `HEAD`).
+
+## Workflow
+
+- `main` is always installable. Small changes go straight to `main`; larger work and contributions of
+  others come through short feature branches and pull requests. No git-flow, no `develop` branch.
+- A branch `release/X.Y` is made only when an older version needs a fix while `main` has moved on; the fix
+  is tagged there as a PATCH release and also brought to `main`.
+- Every relevant change (anything a user notices: features, fixes, changed settings or keys, changed
+  installation) is added to `CHANGELOG.md` under "Unreleased" in the same commit. Pure refactoring, tests
+  and internal docs need no entry.
+- The changelog is fixed only with a release: "Unreleased" becomes "X.Y.Z (date)", and a new empty
+  "Unreleased" starts above it.
+- Every release is tagged `vX.Y.Z` (with `v`) on the commit that sets the version in `build.zig.zon` and
+  the changelog; tags are never moved or reused.
+
+## Releases
+
+Versions follow [Semantic Versioning 2.0.0](https://semver.org) strictly, from v0.1.0 on. MAJOR.MINOR.PATCH:
+
+- PATCH: fixes only, nothing a user has to change.
+- MINOR: new features that keep working setups working.
+- MAJOR: anything that breaks an existing installation: a setting, key, option or file in `/etc/clayfin`
+  that is removed, renamed or changes meaning; a command line option removed; `install.sh` that needs
+  manual steps on an update; dropping a supported Jellyfin version or distribution.
+- While the version is 0.y.z, semver allows anything to change; here a breaking change still raises MINOR
+  (0.1.x to 0.2.0) and is marked as breaking in `CHANGELOG.md`, and PATCH stays fixes only.
+- When unsure which part to raise, ask.
+
+Version in `build.zig.zon`, notes in `CHANGELOG.md` (with new keys for `keys.yml`, `mpv.conf`, `apps.yml`).
+The archive is built on Debian 13 (a `debian:trixie` container, following `docs/setup.md`) with
+`./release.sh`; the user uploads it to the GitHub release of the tag `vVERSION`.
 
 ## Build and deploy on media-pc
 

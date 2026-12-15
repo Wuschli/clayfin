@@ -13,6 +13,31 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
   commit (GitHub serves it to `git submodule update` like any other), and `build-mpv.sh` builds it with
   libplacebo into `mpv-next/`. Once the pull request is merged and released, the system's libmpv will do.
 
+## Installing a release
+
+For Debian 13 on x86_64, each [release](https://github.com/Wuschli/clayfin/releases) has a built archive,
+`clayfin-VERSION-debian13-x86_64.tar.gz`, with the program and its own libmpv and SDL: nothing to build.
+
+1. The libraries it uses from Debian, and the VA-API driver of the GPU (`intel-media-va-driver` for Intel
+   from Broadwell on, in `non-free`; `mesa-va-drivers` for AMD):
+
+       sudo apt install libasound2t64 libass9 libavcodec61 libavdevice61 libavfilter10 libavformat61 \
+         libavutil59 libswresample5 libswscale8 libdisplay-info2 libdrm2 libegl1 libgles2 libgbm1 \
+         libfontconfig1 libfreetype6 libjpeg62-turbo libpipewire-0.3-0t64 libpulse0 libva2 libva-drm2 \
+         libx11-6 libxext6 libxfixes3 libxcursor1 libxi6 libxrandr2 libxss1 libxkbcommon0 libudev1 \
+         libdrm-tests evtest
+
+2. Unpack it, and put the server's address into `config.yml`:
+
+       tar xzf clayfin-*-debian13-x86_64.tar.gz && cd clayfin-*-debian13-x86_64
+       cp config.example.yml config.yml      # then set server:
+
+3. Continue with step 5 below (Quick Connect); to try it first:
+   `LD_LIBRARY_PATH=$PWD/mpv-next/lib zig-out/bin/clayfin --drm` from a text console. Step 8 installs it
+   with `sudo deploy/install.sh` from the unpacked directory, as from a build.
+
+## Building
+
 1. Install the packages, and Zig 0.16.0 from ziglang.org:
 
        sudo apt install \
@@ -53,7 +78,7 @@ Fontconfig. In `vendor/`: Clay v0.14 and the Lucide icon font (built into the pr
        ./run.sh --tv       # for a remote: no cursor, the mouse does nothing
 
    Options: `--config FILE` (default `config.yml`), `--keys FILE`, `--apps FILE` (default `apps.yml`),
-   `--mpv-config FILE` (default `mpv.conf`), `--stats`, `--tv`, `--drm`.
+   `--mpv-config FILE` (default `mpv.conf`), `--stats`, `--tv`, `--drm`, `--version`.
 
 7. Sign in. Clayfin shows a Quick Connect code; the user who confirms it becomes a profile of this box:
    - enter the code in another Jellyfin app where you are signed in (Settings → Quick Connect), or

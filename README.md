@@ -56,9 +56,11 @@ This project started after trying to run a simple Jellyfin player on my media PC
 
 ## Quick start
 
-On Debian 13; the full steps, with the packages, are in [docs/setup.md](docs/setup.md).
+On Debian 13 on x86_64, a [release](https://github.com/Wuschli/clayfin/releases) has a built archive: see
+[Installing a release](docs/setup.md#installing-a-release). To build it yourself (the full steps, with the
+packages, are in [docs/setup.md](docs/setup.md)):
 
-    git clone --recursive <this repository> clayfin && cd clayfin
+    git clone --recursive https://github.com/Wuschli/clayfin.git && cd clayfin
     ./build-sdl.sh && ./build-mpv.sh
     zig build -Doptimize=ReleaseSafe
     cp config.example.yml config.yml      # then set server: to your Jellyfin

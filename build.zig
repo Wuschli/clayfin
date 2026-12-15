@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const zon = @import("build.zig.zon");
 
 // Zig changes from version to version; Clayfin is written for 0.16.
 comptime {
@@ -34,6 +35,10 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "c", .module = tc.createModule() }},
     });
     mod.addIncludePath(b.path("vendor"));
+    // The version of build.zig.zon, for --version and the Jellyfin client header.
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", zon.version);
+    mod.addImport("build_options", options.createModule());
     // The default icon font, built in (text.zig).
     mod.addAnonymousImport("lucide.ttf", .{ .root_source_file = b.path("vendor/lucide/lucide.ttf") });
     mod.addAnonymousImport("lucide-codepoints.txt", .{ .root_source_file = b.path("vendor/lucide/codepoints.txt") });

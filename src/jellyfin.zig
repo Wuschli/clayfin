@@ -997,8 +997,8 @@ pub const Client = struct {
         // The fixed DeviceId makes every start reuse the same session.
         const auth = try std.fmt.allocPrint(
             arena,
-            "MediaBrowser Client=\"clayfin\", Device=\"{s}\", DeviceId=\"clayfin-{s}\", Version=\"0.1\"",
-            .{ self.host, self.host },
+            "MediaBrowser Client=\"clayfin\", Device=\"{s}\", DeviceId=\"clayfin-{s}\", Version=\"{s}\"",
+            .{ self.host, self.host, @import("build_options").version },
         );
         const s = session orelse return auth;
         return std.fmt.allocPrint(arena, "{s}, Token=\"{s}\"", .{ auth, s.token });

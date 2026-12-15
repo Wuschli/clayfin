@@ -1,0 +1,25 @@
+# Changelog
+
+Clayfin follows [Semantic Versioning](https://semver.org): a PATCH release only fixes, a MINOR release adds
+features and keeps setups working, a MAJOR release can need changes to an installation. Before 1.0.0, such
+changes raise MINOR instead and are marked **Breaking** here.
+
+Each release names the settings it adds to `keys.yml`, `mpv.conf` and `apps.yml`: an update keeps the files
+in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs/setup.md#update)).
+
+## Unreleased
+
+The first public release, to become 0.1.0.
+
+- Runs on DRM/KMS without a desktop as a systemd service, or in a window; plays through libmpv's gpu-next
+  renderer (mpv pull request #18607) with VA-API hardware decoding and HDR tone mapping.
+- Signs in with Quick Connect (code or QR code); several profiles with "Who is watching?".
+- Start page with Continue Watching, Next Up, Recently Added and the libraries; library pages; search.
+- Playback: resume, chapters, skipping intros and credits (with a server plugin), trickplay thumbnails while
+  seeking, "Next episode", preferred audio and subtitle languages, forced subtitles, the refresh rate
+  matched to the video.
+- Can be controlled from other Jellyfin apps ("Play on").
+- Remote, keyboard, mouse and game controller; keys in `keys.yml`.
+- Other programs, such as YouTube in a browser, started from the start page (`apps.yml`).
+- Wake-on-LAN for the server and the TV; dims against burn-in; switches the TV's signal off when it stops.
+- `deploy/install.sh` and `deploy/uninstall.sh` for Debian 13.
