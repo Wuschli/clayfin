@@ -99,6 +99,46 @@ const Device = struct {
 
 pub const KeyName = *const fn (code: u32) ?[]const u8;
 
+/// Devices in /dev/input that are no pointer, by name and inode, so that a scan
+/// does not open them again: closing one takes 10 to 50 ms (the kernel waits
+/// for RCU), and keys wait meanwhile. With 20 devices, a release of Back came
+/// half a second late and counted as held.
+const Skipped = struct {
+    entries: [64]Entry = undefined,
+    len: usize = 0,
+
+    const Entry = struct { name: [32]u8, name_len: usize, ino: u64 };
+
+    fn has(s: *const Skipped, name: []const u8, ino: u64) bool {
+        for (s.entries[0..s.len]) |*e| {
+            if (e.ino == ino and std.mem.eql(u8, e.name[0..e.name_len], name)) return true;
+        }
+        return false;
+    }
+
+    /// Replaces an entry of the same name (a node made again for another device).
+    fn add(s: *Skipped, name: []const u8, ino: u64) void {
+        if (name.len > 32) return;
+        const slot = for (s.entries[0..s.len]) |*e| {
+            if (std.mem.eql(u8, e.name[0..e.name_len], name)) break e;
+        } else blk: {
+            if (s.len == s.entries.len) return;
+            s.len += 1;
+            break :blk &s.entries[s.len - 1];
+        };
+        slot.* = .{ .name = undefined, .name_len = name.len, .ino = ino };
+        @memcpy(slot.name[0..name.len], name);
+    }
+};
+
+/// The inode of a device node, or null.
+fn inode(path: [*:0]const u8) ?u64 {
+    var st: linux.Statx = undefined;
+    if (linux.errno(linux.statx(linux.AT.FDCWD, path, 0, .{ .INO = true }, &st)) != .SUCCESS) return null;
+    if (!st.mask.INO) return null;
+    return st.ino;
+}
+
 /// Without `mouse`, the app gets no pointer input.
 pub fn run(io: std.Io, map_text: []const u8, mouse: bool, key_name: KeyName) u8 {
     const map = parseMap(map_text);
@@ -107,13 +147,14 @@ pub fn run(io: std.Io, map_text: []const u8, mouse: bool, key_name: KeyName) u8 
     var out_buf: [512]u8 = undefined;
     var stdout = std.Io.File.stdout().writer(io, &out_buf);
     var uinput_ok = true;
+    var skipped: Skipped = .{};
 
     // A moving mouse sends hundreds of events a second: not a scan for each.
     var next_scan: i64 = 0;
     while (true) {
         const now = monotonicMs();
         if (now >= next_scan) {
-            scan(io, &devices, &count, &map, mouse, &uinput_ok);
+            scan(io, &devices, &count, &map, mouse, &uinput_ok, &skipped);
             next_scan = now + 2000;
         }
         var fds: [max_devices]linux.pollfd = undefined;
@@ -143,14 +184,14 @@ fn monotonicMs() i64 {
 }
 
 /// Takes over keyboards not seen yet, and without `mouse` also pointers.
-fn scan(io: std.Io, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool) void {
-    scanDir(io, by_id, devices, count, map, mouse, uinput_ok);
+fn scan(io: std.Io, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool, skipped: *Skipped) void {
+    scanDir(io, by_id, devices, count, map, mouse, uinput_ok, skipped);
     // Pointers are not always in by-id (a touchpad), and not always called so.
-    if (!mouse) scanDir(io, "/dev/input", devices, count, map, mouse, uinput_ok);
+    if (!mouse) scanDir(io, "/dev/input", devices, count, map, mouse, uinput_ok, skipped);
 }
 
 /// In `by_id` the keyboards, in /dev/input the pointers.
-fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool) void {
+fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool, skipped: *Skipped) void {
     const keyboards = std.mem.eql(u8, dir_path, by_id);
     var dir = std.Io.Dir.openDirAbsolute(io, dir_path, .{ .iterate = true }) catch return;
     defer dir.close(io);
@@ -170,6 +211,8 @@ fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, coun
         }
         var path_buf: [64]u8 = undefined;
         const path = std.fmt.bufPrintZ(&path_buf, "/dev/input/{s}", .{node}) catch continue;
+        const ino = if (keyboards) null else inode(path);
+        if (ino) |i| if (skipped.has(node, i)) continue;
         const fd = linux.open(path, .{ .ACCMODE = .RDONLY, .NONBLOCK = true, .CLOEXEC = true }, 0);
         if (linux.errno(fd) != .SUCCESS) continue;
         var d: Device = .{ .fd = @intCast(fd) };
@@ -178,6 +221,7 @@ fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, coun
         // Pointers that are keyboards too came already from by-id.
         if (!keyboards and (own(d.fd) or !pointer(d.fd))) {
             _ = linux.close(d.fd);
+            if (ino) |i| skipped.add(node, i);
             continue;
         }
         if (uinput_ok.*) {
@@ -325,6 +369,19 @@ fn forward(d: *Device, map: *const Map, mouse: bool, key_name: KeyName, w: *std.
 fn close(d: *Device) void {
     if (d.out >= 0) _ = linux.close(d.out);
     _ = linux.close(d.fd);
+}
+
+test Skipped {
+    var s: Skipped = .{};
+    s.add("event5", 10);
+    s.add("event6", 11);
+    try std.testing.expect(s.has("event5", 10));
+    try std.testing.expect(!s.has("event5", 12));
+    try std.testing.expect(!s.has("event7", 10));
+    s.add("event5", 12); // made again for another device
+    try std.testing.expect(s.has("event5", 12));
+    try std.testing.expect(!s.has("event5", 10));
+    try std.testing.expectEqual(2, s.len);
 }
 
 test parseMap {
