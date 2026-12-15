@@ -189,7 +189,8 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 ## GitHub itself
 
 - [x] Description and topics (`jellyfin`, `jellyfin-client`, `htpc`, `mpv`, `zig`, `kiosk`, `linux`).
-- [ ] Issue templates: bug report (hardware, distribution, Jellyfin version, log) and feature request.
+- [x] Issue templates: bug report (hardware, distribution, Jellyfin version, log) and feature request.
+  Done: issue forms in `.github/ISSUE_TEMPLATE`, with links to private security reports and troubleshooting.
 - [x] `CONTRIBUTING.md`, short: how to build, how to test (the throwaway Jellyfin from `CLAUDE.md`, made
   general), code style, that the scope is a TV client and not everything Jellyfin can do.
 - [x] `SECURITY.md`: where to report a security problem privately.

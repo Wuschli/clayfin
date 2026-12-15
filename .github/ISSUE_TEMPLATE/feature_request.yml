@@ -1,0 +1,26 @@
+name: Feature request
+description: An idea for something Clayfin should do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Clayfin is a client for watching on a TV with a remote, and a personal project: see "What fits" in
+        CONTRIBUTING.md. There is no promise that a request is taken up.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The situation on the couch, not the solution yet. What is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: With the remote in hand. Other Jellyfin clients that do it well are a good reference.
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
+      description: Workarounds you use now, your hardware or setup if it matters.
