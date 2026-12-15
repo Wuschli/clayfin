@@ -41,7 +41,7 @@
   track, subtitles with "Off"). The answer also counts for the next episodes of the same show, until Clayfin
   quits.
 - Without `audio`, mpv chooses; without `subtitles`, videos start without them.
-- Tracks chosen on a phone (see [Control from other devices](../README.md#control-from-other-devices)) win over these.
+- Tracks chosen on a phone (see [Control from other devices](usage.md#control-from-other-devices)) win over these.
 
 **Forced subtitles** (only translate foreign parts: signs, a scene in another language)
 - Shown whenever no full subtitles were chosen (`none`, no `subtitles`, or "Off" in the menu at the start),
