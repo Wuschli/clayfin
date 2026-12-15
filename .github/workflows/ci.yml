@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds Clayfin on Debian 13 as docs/setup.md describes and runs the unit
+# tests. libmpv and SDL (build-mpv.sh, build-sdl.sh) are cached until the mpv
+# submodule or the scripts change. On a tag vX.Y.Z it also packs the release
+# archive (release.sh), to be attached to the GitHub release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Packages (docs/setup.md, step 1)
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+            ca-certificates curl xz-utils git build-essential pkg-config cmake \
+            meson ninja-build nasm python3-jinja2 glslang-dev libdrm-dev \
+            libgbm-dev libudev-dev libegl-dev libgles-dev libva-dev \
+            libdisplay-info-dev libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev \
+            libswresample-dev libswscale-dev libass-dev libfreetype-dev \
+            libfontconfig-dev libx11-dev libxext-dev libjpeg62-turbo-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev \
+            libxkbcommon-dev
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          fetch-depth: 1
+
+      - name: Zig 0.16
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Formatting
+        run: zig fmt --check src build.zig build.zig.zon
+
+      - name: Cache key of libmpv and SDL
+        id: key
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "mpv=$(git rev-parse HEAD:mpv)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache libmpv and SDL
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: mpv-next
+          key: mpv-next-debian13-${{ steps.key.outputs.mpv }}-${{ hashFiles('build-mpv.sh', 'build-sdl.sh') }}
+
+      - name: Build SDL and libmpv (docs/setup.md, step 2)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./build-sdl.sh && ./build-mpv.sh
+
+      - name: Build Clayfin (step 3)
+        run: zig build -Doptimize=ReleaseSafe
+
+      - name: Unit tests
+        run: zig build test --summary all
+
+      - name: Version
+        run: LD_LIBRARY_PATH=$PWD/mpv-next/lib zig-out/bin/clayfin --version
+
+      - name: Release archive
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: release
+        run: |
+          version=$(LD_LIBRARY_PATH=$PWD/mpv-next/lib zig-out/bin/clayfin --version | cut -d' ' -f2)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, but build.zig.zon says $version" >&2; exit 1; }
+          echo "file=$(./release.sh)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: ${{ steps.release.outputs.file }}
+          path: ${{ steps.release.outputs.file }}

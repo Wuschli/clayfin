@@ -114,8 +114,11 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
   Done: `build.zig.zon` has it, but Zig does not enforce it for the project itself, so `build.zig` also
   stops with a clear message on anything but 0.16.x.
 - [x] `zig build test`: add a test step, so others (and CI) can run the unit tests.
-- [ ] CI: a GitHub Actions workflow that builds on Debian 13 (with `build-sdl.sh` and `build-mpv.sh`, cached)
+- [x] CI: a GitHub Actions workflow that builds on Debian 13 (with `build-sdl.sh` and `build-mpv.sh`, cached)
   and runs the tests. Catches a broken build before users do.
+  Done: `.github/workflows/ci.yml` (also `zig fmt --check`; on a tag `v*` it packs the release archive as an
+  artifact and checks the tag against `build.zig.zon`). Not run on GitHub yet: check the first run after
+  the push.
 - [x] The program is called `tv`. Rename it to `clayfin` (binary, `/opt/clayfin/bin/tv`, service file,
   `session.sh`'s `CLAYFIN=`); `tv` collides easily.
 
@@ -187,9 +190,11 @@ If the e-mail is to stay private, also set `user.email` to the noreply address f
 
 - [ ] Description and topics (`jellyfin`, `jellyfin-client`, `htpc`, `mpv`, `zig`, `kiosk`, `linux`).
 - [ ] Issue templates: bug report (hardware, distribution, Jellyfin version, log) and feature request.
-- [ ] `CONTRIBUTING.md`, short: how to build, how to test (the throwaway Jellyfin from `CLAUDE.md`, made
+- [x] `CONTRIBUTING.md`, short: how to build, how to test (the throwaway Jellyfin from `CLAUDE.md`, made
   general), code style, that the scope is a TV client and not everything Jellyfin can do.
-- [ ] `SECURITY.md`: where to report a security problem privately.
+- [x] `SECURITY.md`: where to report a security problem privately.
+  Done: through GitHub's private vulnerability reporting, which has to be turned on in the repository's
+  settings (Security → Private vulnerability reporting).
 - [x] Decide which repository is the main one: GitHub only, or the own git host as the main one with GitHub as a
   mirror (issues and pull requests then arrive on GitHub anyway).
   Done: GitHub (`origin`, github.com/Wuschli/clayfin); the own git host stays as the remote `selfhosted`.

@@ -77,6 +77,7 @@ Turn on Quick Connect in the server's dashboard, then sign in with the code Clay
   remotes, surround sound.
 - [Troubleshooting](docs/troubleshooting.md): logs, black screen, sound, remotes, sign-in.
 - [Roadmap](docs/roadmap.md): open plans and what is done; [Xbox](docs/xbox.md): an evaluation.
+- [Changelog](CHANGELOG.md), [Contributing](CONTRIBUTING.md), [reporting a security problem](SECURITY.md).
 
 ## Security
 
