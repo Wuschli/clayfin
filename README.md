@@ -13,8 +13,14 @@ Clayfin is free software under the GNU General Public License, version 3 or late
 Clayfin is an independent project and not affiliated with or endorsed by the Jellyfin project. "Jellyfin" is
 named only to say which server it works with; Clayfin does not use the Jellyfin logo.
 
-Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0.14 and the Lucide icon font
-(both in vendor/, Lucide built into the program; `vendor/lucide/update.sh [VERSION]` fetches another version).
+## Why Clayfin exists
+This project started after trying to run a simple Jellyfin player on my media PC that barely plays 4K Dolby Vision Profile 5 videos. All the options I found had poor performance, ugly user interfaces or didn't work well together with the docker containers running on the same machine. I didn't have enough time to write all this by hand so I decided to try to let AI do all of the hard work and just check for my specific specs and needs. I just wanted something that works, not another side-project.
+
+## Setup
+
+Dependencies: Zig 0.16.0, SDL3 (3.4 or newer), libmpv, GLES 3.0, FreeType, Fontconfig, Clay v0.14 and the
+Lucide icon font (both in vendor/, Lucide built into the program; `vendor/lucide/update.sh [VERSION]` fetches
+another version).
 
 `config.yml` needs the address of the Jellyfin server:
 
