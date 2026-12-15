@@ -19,7 +19,8 @@ pub fn by(seconds: f64, position: f64, duration: f64) void {
     to((target orelse position) + seconds, duration);
 }
 
-fn to(seconds: f64, duration: f64) void {
+/// Starts or moves a seek to `seconds`.
+pub fn to(seconds: f64, duration: f64) void {
     target = if (duration > 0) std.math.clamp(seconds, 0, duration) else @max(seconds, 0);
     send_at = c.SDL_GetTicks() + gather_ms;
 }

@@ -6,6 +6,7 @@ const c = @import("c");
 const ui = @import("ui.zig");
 const text = @import("text.zig");
 const clock = @import("clock.zig");
+const mouse = @import("mouse.zig");
 
 /// 0: never.
 pub var dim_after_ms: u64 = 5 * std.time.ms_per_min;
@@ -98,6 +99,8 @@ pub const Info = struct {
     about: []const u8,
     position: f64,
     duration: f64,
+    /// A quiet arrow left of the name, which stops the video with the mouse.
+    back: bool = false,
 };
 
 // The strings must live until the frame is drawn.
@@ -129,6 +132,18 @@ pub fn layout(info: Info, w: f32, s: f32) void {
 
     const side = 64 * s;
     const inner = @max(w - 2 * side, 1);
+    if (info.back) {
+        const size = 40 * s;
+        var arrow = ui.box(size, size, if (mouse.over(.back)) ui.hover else ui.none, size / 2);
+        arrow.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
+        arrow.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
+        // Centred on the name's line, just left of it.
+        arrow.floating.offset = .{ .x = side - size - 8 * s, .y = 40 * s };
+        mouse.spot(&arrow, .back);
+        ui.open(arrow);
+        ui.icon(.back, 24 * s, if (mouse.over(.back)) ui.white else quiet);
+        ui.close();
+    }
     var line = ui.box(inner, 0, ui.none, 0);
     line.layout.sizing.height = std.mem.zeroes(c.Clay_SizingAxis); // fits
     line.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;

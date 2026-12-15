@@ -86,13 +86,13 @@ icons:
     icons:
       audio: musicalnote     # the glyph's name in the font
       play: U+25B6           # or its code point
-      stop: ■                # or the character
+      back: ←                # or the character
 
 A glyph is named as on lucide.dev for Lucide, otherwise by the glyph name in the font (shown e.g. by FontForge)
 or by its code point. An icon without a line takes the glyph of its Lucide name from `icon_font` if the font
 has one, and else Lucide's; a glyph that is not there is logged and Lucide's is used. Without `icon_font`,
 the lines pick other Lucide icons (`audio: audio-lines`). The icons: `play`, `pause`, `previous` and `next`
-(chapter), `stop`, `audio`, `subtitles`, `previous_episode`, `next_episode`, `back`, `scroll_left`,
+(chapter), `audio`, `subtitles`, `previous_episode`, `next_episode`, `back`, `scroll_left`,
 `scroll_right`, `search`, `profile` (the start page's button when the user has no picture), `add_profile`,
 `volume_muted`, `volume_zero`, `volume_low`, `volume_high`. Each is drawn in its
 em square, centred in its place; single-colour glyphs only (no colour emoji).
@@ -146,19 +146,21 @@ the progress bar can be dragged and the wheel changes the volume. `--tv` turns t
 Library: Up/Down move, Left/Right page (both wrap around at the ends), Enter opens or plays, Esc/Backspace goes back.
 Playback: Left/Right seek by 10 s, Enter or Space pauses. Down goes to the buttons, Up back to the progress bar.
 While the controls are hidden, Up and Down bring them up with play/pause focused, and so does pausing with
-Space or the remote's play/pause key.
+Space or the remote's play/pause key. Play/pause sits in the middle, the chapter buttons beside it, audio and
+subtitles further right.
 Seeks gather while the keys come quickly, and mpv jumps 0.75 s after the last one. Meanwhile a preview above the
 bar shows where it lands: the time, the chapter and a thumbnail, if the library has trickplay images (Jellyfin:
 library → Manage → "Enable trickplay image extraction"). Up/Down then jump to the next or previous chapter
 instead; chapters are marked as gaps in the bar. With the mouse the preview follows the pointer on the bar.
-Esc/Backspace stops the video, or closes the audio or subtitle menu if it is open.
+Esc/Backspace stops the video, or closes the audio or subtitle menu if it is open. With the mouse an arrow
+left of the title stops it.
 The controls hide after 4 s without a key press, but not while paused; then the title, the clock and when
 the video would end show at the top.
 The buttons for previous and next (and the remote's or keyboard's media keys) jump to the neighbouring
-chapter, and before the first or after the last one to the previous or next episode; videos without
-chapters go to the episode at once. A few seconds into a chapter, previous goes back to its start.
-Episodes have buttons "Previous episode" at the left end and "Next episode" at the right end, if there is
-one; the buttons for previous and next only show in videos with chapters.
+chapter, and before the first or after the last one to the previous or next episode. A few seconds into a
+chapter or a video without chapters, previous goes back to its start. Without a next episode, next goes
+to the end of the video. Episodes have buttons "Previous episode" at the left end and "Next episode" at
+the right end, if there is one; the buttons for previous and next always show.
 During a recap, intro or the credits a button above the progress bar skips them. From the start of the credits,
 "Next episode" stays on the screen also without the controls, and is focused: select starts the next episode
 and marks the current one as watched; any other key brings the other buttons. "Skip credits" then only

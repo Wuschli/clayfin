@@ -32,7 +32,7 @@ const Action = keymap.Action;
 const Row = enum { offers, bar, buttons };
 /// In the credits and the last seconds, the button for the next episode is offered instead.
 const Offer = enum { skip };
-const Button = enum { previous_episode, previous, play, next, stop, audio, subtitles, next_episode };
+const Button = enum { previous_episode, previous, play, next, audio, subtitles, next_episode };
 var row: Row = .bar;
 var selected: Button = .play;
 /// Leaves the credits or the last seconds for the next episode, so this one counts as watched.
@@ -130,9 +130,6 @@ fn onClayError(err: c.Clay_ErrorData) callconv(.c) void {
 fn available(button: Button) bool {
     const video = playing orelse return false;
     return switch (button) {
-        // Between chapters; without them they would do the same as the
-        // buttons for the episodes.
-        .previous, .next => video.chapters.len > 0,
         .previous_episode => video.previous != null,
         .next_episode => video.next != null,
         else => true,
@@ -168,6 +165,11 @@ fn skip(mpv: *c.mpv_handle, to: enum { previous, next }) void {
 fn jump(mpv: *c.mpv_handle, to: enum { previous, next }) void {
     const video = playing orelse return;
     if (seek.chapterOrEpisode(video.chapters, if (to == .next) 1 else -1, position, duration)) return;
+    // Without a next episode, next goes to the end of the video.
+    if (to == .next and video.next == null) {
+        if (duration > 0) seek.to(duration, duration);
+        return;
+    }
     skip(mpv, if (to == .next) .next else .previous);
 }
 
@@ -343,10 +345,7 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
                 .bar => command(mpv, &.{ "cycle", "pause" }),
                 .buttons => press(mpv, selected),
             },
-            .back => {
-                seek.cancel();
-                command(mpv, &.{"stop"});
-            },
+            .back => stopVideo(mpv),
             .previous => jump(mpv, .previous),
             .next => jump(mpv, .next),
             .menu, .search => {},
@@ -378,10 +377,14 @@ fn showOverlay() bool {
     return true;
 }
 
+fn stopVideo(mpv: *c.mpv_handle) void {
+    seek.cancel();
+    command(mpv, &.{"stop"});
+}
+
 fn press(mpv: *c.mpv_handle, button: Button) void {
     switch (button) {
         .play => command(mpv, &.{ "cycle", "pause" }),
-        .stop => command(mpv, &.{"stop"}),
         .audio => toggleMenu(mpv, .audio),
         .subtitles => toggleMenu(mpv, .sub),
         .previous => jump(mpv, .previous),
@@ -667,6 +670,7 @@ fn clickVideo(mpv: *c.mpv_handle, window: *c.SDL_Window, clicks: u8) !void {
         },
         .track => |i| answerMenu(mpv, tracks.choose(i)),
         .offer => |i| pressOffer(mpv, @enumFromInt(i)),
+        .back => stopVideo(mpv),
         else => {},
     } else if (tracks.isOpen()) {
         tracks.close();
@@ -682,14 +686,15 @@ fn drawButton(button: Button, s: f32) void {
     // Without the controls only the next episode shows, and select presses it.
     const focused = if (overlay) row == .buttons and selected == button else button == .next_episode;
     const target: mouse.Target = .{ .button = @intFromEnum(button) };
+    const color = if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim;
     if (button == .previous_episode or button == .next_episode) {
         // Words, as the icons of `previous` and `next` mean chapters first.
-        var pill = ui.box(0, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
+        var pill = ui.box(0, small_button * s, color, small_button / 2 * s);
         pill.layout.sizing.width = std.mem.zeroes(c.Clay_SizingAxis); // fits the text
-        const p: u16 = @intFromFloat(24 * s);
+        const p: u16 = @intFromFloat(16 * s);
         pill.layout.padding = .{ .left = p, .right = p, .top = 0, .bottom = 0 };
         pill.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
-        pill.layout.childGap = @intFromFloat(12 * s);
+        pill.layout.childGap = @intFromFloat(8 * s);
         // At the edges of the line, the others stay centred.
         const edge: c.Clay_FloatingAttachPointType = if (button == .next_episode) c.CLAY_ATTACH_POINT_RIGHT_CENTER else c.CLAY_ATTACH_POINT_LEFT_CENTER;
         pill.floating.attachTo = c.CLAY_ATTACH_TO_PARENT;
@@ -697,13 +702,15 @@ fn drawButton(button: Button, s: f32) void {
         mouse.spot(&pill, target);
         ui.open(pill);
         const next = button == .next_episode;
-        if (next) ui.text("Next episode", 20 * s, ui.white);
-        ui.icon(if (next) .next_episode else .previous_episode, 24 * s, ui.white);
-        if (!next) ui.text("Previous episode", 20 * s, ui.white);
+        if (next) ui.text("Next episode", 15 * s, ui.white);
+        ui.icon(if (next) .next_episode else .previous_episode, 16 * s, ui.white);
+        if (!next) ui.text("Previous episode", 15 * s, ui.white);
         ui.close();
         return;
     }
-    var d = ui.box(52 * s, 52 * s, if (focused) ui.accent else if (mouse.over(target)) ui.hover else ui.dim, 26 * s);
+    // Play is the largest, the others are a little smaller.
+    const size: f32 = if (button == .play) big_button else small_button;
+    var d = ui.box(size * s, size * s, color, size / 2 * s);
     mouse.spot(&d, target);
     d.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_CENTER };
     ui.open(d);
@@ -712,14 +719,17 @@ fn drawButton(button: Button, s: f32) void {
         .previous => .previous,
         .play => if (paused) .play else .pause,
         .next => .next,
-        .stop => .stop,
         .audio => .audio,
         .subtitles => .subtitles,
         .previous_episode, .next_episode => unreachable,
     };
     const faint = button == .subtitles and !tracks.active() and !focused;
-    ui.icon(icon, 26 * s, if (faint) ui.grey else ui.white);
+    ui.icon(icon, size / 2 * s, if (faint) ui.grey else ui.white);
 }
+
+/// Sizes of the buttons below the bar, in units of a 720 line screen.
+const big_button = 52;
+const small_button = 35;
 
 /// Right-aligned in a line of width `w`.
 fn drawOffers(w: f32, s: f32) void {
@@ -748,19 +758,40 @@ fn drawOffers(w: f32, s: f32) void {
     }
 }
 
-/// A line of width `w`: the episodes at its edges, the others centred. Without
-/// the controls only the next episode, in the credits and the last seconds.
+/// A line of width `w`: play in the middle, the chapters beside it, audio and
+/// subtitles further right, the episodes at the edges. Without the controls
+/// only the next episode, in the credits and the last seconds.
 fn drawButtons(w: f32, s: f32) void {
-    var line = ui.box(w, 52 * s, ui.none, 0);
-    line.layout.childAlignment.x = c.CLAY_ALIGN_X_CENTER;
-    line.layout.childGap = @intFromFloat(16 * s);
+    var line = ui.box(w, big_button * s, ui.none, 0);
+    line.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+    const gap = 12 * s;
+    line.layout.childGap = @intFromFloat(gap);
     ui.open(line);
     defer ui.close();
-    for (std.enums.values(Button)) |button| {
-        if (!available(button)) continue;
-        if (!overlay and (button != .next_episode or !nearEnd())) continue;
-        drawButton(button, s);
+    if (!overlay) {
+        if (nearEnd() and available(.next_episode)) drawButton(.next_episode, s);
+        return;
     }
+    for ([_]Button{ .previous_episode, .next_episode }) |button| {
+        if (available(button)) drawButton(button, s);
+    }
+    // Sides of the same width keep play in the middle.
+    const side = @max((w - big_button * s) / 2 - gap, 1);
+    var left = ui.box(side, big_button * s, ui.none, 0);
+    left.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_RIGHT, .y = c.CLAY_ALIGN_Y_CENTER };
+    ui.open(left);
+    if (available(.previous)) drawButton(.previous, s);
+    ui.close();
+    drawButton(.play, s);
+    var right = ui.box(side, big_button * s, ui.none, 0);
+    right.layout.childAlignment.y = c.CLAY_ALIGN_Y_CENTER;
+    right.layout.childGap = @intFromFloat(gap);
+    ui.open(right);
+    defer ui.close();
+    if (available(.next)) drawButton(.next, s);
+    ui.leaf(ui.box(28 * s, 1, ui.none, 0)); // apart from the chapters
+    drawButton(.audio, s);
+    drawButton(.subtitles, s);
 }
 
 /// Where the preview above the bar shows, in seconds: the place the mouse
@@ -788,7 +819,10 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
         const edge: u16 = @intFromFloat(48 * s);
         var root = ui.box(w, h, ui.none, 0);
         root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
-        root.layout.padding = .{ .left = side, .right = side, .top = edge, .bottom = edge };
+        // The small buttons keep a distance from the bottom that is the side
+        // one divided by the golden ratio; play reaches a bit further down.
+        const bottom: u16 = @intFromFloat((64.0 / std.math.phi - @as(f32, big_button - small_button) / 2) * s);
+        root.layout.padding = .{ .left = side, .right = side, .top = edge, .bottom = bottom };
         root.layout.childGap = @intFromFloat(24 * s);
         root.layout.childAlignment = .{ .x = c.CLAY_ALIGN_X_CENTER, .y = c.CLAY_ALIGN_Y_BOTTOM };
         ui.open(root);
@@ -828,7 +862,7 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
 fn finishLayout(w: f32, h: f32) c.Clay_RenderCommandArray {
     if (showInfo()) {
         const video = playing.?;
-        pause.layout(.{ .name = video.name, .about = video.about, .position = seek.target orelse position, .duration = duration }, w, h / 720);
+        pause.layout(.{ .name = video.name, .about = video.about, .position = seek.target orelse position, .duration = duration, .back = mouse.enabled and mouse.active }, w, h / 720);
     }
     if (!idle) stats.layout(h / 720);
     volume.layout(w, h / 720);
@@ -1217,6 +1251,7 @@ pub fn main(init: std.process.Init) !u8 {
                     const density = c.SDL_GetWindowPixelDensity(window);
                     if (mouse.moveTo(ev.motion.x * density, ev.motion.y * density) and (idle or paused)) dirty = true;
                     if (idle or (ev.motion.xrel == 0 and ev.motion.yrel == 0)) continue;
+                    if (!mouse.active) dirty = true; // the arrow back appears
                     mouse.active = true;
                     if (showOverlay()) dirty = true;
                     if (paused and mouse.over(.bar)) dirty = true; // the preview follows

@@ -9,7 +9,6 @@ pub const Icon = enum {
     /// Previous and next chapter (or episode without chapters).
     previous,
     next,
-    stop,
     audio,
     subtitles,
     previous_episode,
@@ -36,7 +35,6 @@ pub const lucide = std.enums.EnumArray(Icon, []const u8).init(.{
     .pause = "pause",
     .previous = "skip-back",
     .next = "skip-forward",
-    .stop = "square",
     .audio = "music",
     .subtitles = "captions",
     .previous_episode = "chevron-left",
