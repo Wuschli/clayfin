@@ -9,6 +9,9 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
 
 ## Unreleased
 
+- The clock at the top right of the start page, the library pages, the search, the profiles and Quick
+  Connect.
+
 ## 0.1.0 (2026-12-15)
 
 The first public release.

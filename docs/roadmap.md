@@ -42,6 +42,11 @@ To evaluate:
 - [x] Preview pictures while seeking (Jellyfin's trickplay images), chapters on the progress bar (see below).
 - [x] Control from the phone: Clayfin as a target of "Play on" in the Jellyfin apps (see below).
 - [x] Pause screen: title, clock and when the video ends; dims the picture after a while (see below).
+- [x] Clock in the main view: the time of day at the top right of the start page, the library pages, the
+      search, the profiles and Quick Connect, on every page in the same place (above the search button of
+      the start page). Rows scroll under it: then a shade over the whole width that
+      fades out downwards darkens the top behind it (`ui.fadeOut`, a rectangle with a soft edge), and
+      the digits are outlined. The arrows of the rows keep their place at the right edge. Not during a video, where the pause screen shows it.
 - [x] Previous and next (buttons and remote) jump between chapters first, then to the neighbouring episode.
       The phone's NextTrack/PreviousTrack still go to the episode; its Rewind/FastForward seek by 10 s.
 - [x] Buttons "Previous episode" (left edge) and "Next episode" (right edge) of the controls, when there is

@@ -51,6 +51,12 @@ pub fn icon(which: Icon, size: f32, color: c.Clay_Color) void {
     leaf(d);
 }
 
+/// Lets the rectangle `d` fade out towards its edges over the width of its
+/// corner radius.
+pub fn fadeOut(d: *c.Clay_ElementDeclaration) void {
+    d.userData = &renderer.soft;
+}
+
 /// `string` must stay valid until the frame is drawn.
 pub fn text(string: []const u8, size: f32, color: c.Clay_Color) void {
     textWith(string, size, color, null);

@@ -1211,6 +1211,8 @@ pub const Browser = struct {
         // go up to the edge of the screen.
         const scrolled_gap: f32 = if (on_home and self.message.len == 0 and self.home.?.rows.len > 0) 24 else 0;
         const top = if (on_home) 24 * s - scrolled_gap * s else pad;
+        const time = Clock.now(a, s);
+        const head_w = @max(inner - time.room(s), 1);
 
         var root = ui.box(w, h, ui.none, 0);
         root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
@@ -1220,7 +1222,7 @@ pub const Browser = struct {
 
         // Clay allows only 10 clip containers, so long texts are shortened instead.
         if (!loading and page == .search) {
-            const room = self.layoutBack(inner, search_field_h * s, s);
+            const room = self.layoutBack(head_w, search_field_h * s, s);
             self.search.?.layoutField(a, s, room);
             ui.close();
             ui.leaf(line(inner, 20 * s));
@@ -1232,9 +1234,13 @@ pub const Browser = struct {
         }
         defer if (self.menu) |*menu| self.layoutMenu(menu, w, h, s);
         defer if (self.info) |*info| info.layout(a, w, h, s);
+        // After the page, so it lies over the rows, and before menu and info.
+        // The shade fades in as the rows scroll up; before, the corner is the
+        // page's empty top.
+        defer time.layout(w, pad, s, if (on_home) std.math.clamp(self.scroll.position / row_title_h, 0, 1) else 0);
         if (loading) return ui.text(if (self.waking_shown) "Waking up the server …" else "Loading …", 24 * s, ui.grey);
         const message_h = if (self.message.len > 0) 52 * s else 0;
-        if (self.message.len > 0) self.textLine(self.message, 24 * s, ui.white, inner, message_h);
+        if (self.message.len > 0) self.textLine(self.message, 24 * s, ui.white, if (on_home) head_w else inner, message_h);
 
         if (page == .search) {
             self.search.?.layout(self.images, a, s, inner, h - pad - 76 * s - message_h - 12 * s);
@@ -1255,6 +1261,54 @@ pub const Browser = struct {
 
     const search_field_h = 56;
 
+    /// The time of day at the top right, on every page in the same place: on
+    /// the line of the start page's first title, above the search button.
+    const Clock = struct {
+        time: []const u8,
+        w: f32,
+
+        const size = 24;
+
+        /// `a` keeps the text until the frame is drawn.
+        fn now(a: std.mem.Allocator, s: f32) Clock {
+            const buf = a.alloc(u8, 8) catch return .{ .time = "", .w = 0 };
+            const time = clock.timeOfDay(buf, pause.wallNow().minute);
+            return .{ .time = time, .w = @ceil(drawnWidth(time, size * s)) };
+        }
+
+        /// The width lines up there have to leave for it.
+        fn room(self: Clock, s: f32) f32 {
+            return self.w + 24 * s;
+        }
+
+        /// The rows of the start page scroll up under it; `shade` (0 to 1)
+        /// darkens the corner behind it then.
+        fn layout(self: Clock, w: f32, pad: f32, s: f32, shade: f32) void {
+            const time = self.time;
+            const time_w = self.w;
+            const y = 24 * s;
+            const line_h = row_title_h * s;
+            if (shade > 0) {
+                // Over the whole width, dark behind the digits and fading out
+                // downwards. Beyond the top and the sides, so it fades only
+                // into the page.
+                const fade = 48 * s;
+                const black = c.Clay_Color{ .r = 0, .g = 0, .b = 0, .a = 200 * @min(shade, 1) };
+                var dark = ui.box(w + 2 * fade, y + line_h + 2 * fade, black, fade);
+                dark.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
+                dark.floating.offset = .{ .x = -fade, .y = -fade };
+                ui.fadeOut(&dark);
+                ui.leaf(dark);
+            }
+            var at = line(time_w, line_h);
+            at.floating.attachTo = c.CLAY_ATTACH_TO_ROOT;
+            at.floating.offset = .{ .x = w - pad - time_w, .y = y };
+            ui.open(at);
+            ui.outlinedText(time, size * s, ui.white);
+            ui.close();
+        }
+    };
+
     fn layoutPicker(self: *Browser, picker: *Picker, a: std.mem.Allocator, w: f32, h: f32, s: f32, pad: f32, inner: f32) void {
         var root = ui.box(w, h, ui.none, 0);
         root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
@@ -1263,6 +1317,7 @@ pub const Browser = struct {
         defer ui.close();
         // The mouse's way back to the start page.
         const back_h = 64 * s;
+        defer Clock.now(a, s).layout(w, pad, s, 0);
         const top = line(inner, back_h);
         ui.open(top);
         if (mouse.enabled and self.client.userId() != null) roundButton(.back, .back, 44 * s, 24 * s, false);

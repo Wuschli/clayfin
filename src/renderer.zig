@@ -22,7 +22,7 @@ const vs =
 const fs =
     \\#version 300 es
     \\precision highp float;
-    \\uniform vec4 rect; uniform vec4 color; uniform float radius;
+    \\uniform vec4 rect; uniform vec4 color; uniform float radius; uniform bool soft;
     \\uniform bool glyph; uniform bool image; uniform sampler2D atlas;
     \\in vec2 local; in vec2 tex; out vec4 frag;
     \\void main() {
@@ -30,7 +30,8 @@ const fs =
     \\  vec2 d = abs(local) - rect.zw * 0.5 + radius;
     \\  float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
     \\  vec4 fill = image ? texture(atlas, tex) : color;
-    \\  frag = vec4(fill.rgb, fill.a * clamp(0.5 - dist, 0.0, 1.0));
+    \\  float cover = soft ? 1.0 - smoothstep(-radius, 0.0, dist) : clamp(0.5 - dist, 0.0, 1.0);
+    \\  frag = vec4(fill.rgb, fill.a * cover);
     \\}
 ;
 
@@ -43,6 +44,7 @@ var u_radius: c.GLint = 0;
 var u_uv: c.GLint = 0;
 var u_glyph: c.GLint = 0;
 var u_image: c.GLint = 0;
+var u_soft: c.GLint = 0;
 
 fn compile(kind: c.GLenum, src: [*:0]const u8) !c.GLuint {
     const s = c.glCreateShader(kind);
@@ -70,6 +72,7 @@ pub fn init() !void {
     u_uv = c.glGetUniformLocation(program, "uv");
     u_glyph = c.glGetUniformLocation(program, "glyph");
     u_image = c.glGetUniformLocation(program, "image");
+    u_soft = c.glGetUniformLocation(program, "soft");
     c.glGenVertexArrays(1, &vao);
 }
 
@@ -87,6 +90,11 @@ fn drawGlyph(g: text.Glyph, x: f32, y: f32) void {
 /// Marks a text element (`userData`) that gets a dark outline, for text
 /// straight on a video, which may be bright where the text is.
 pub var outlined: u8 = 0;
+
+/// Marks a rectangle (`userData`) that fades out towards its edges over the
+/// width of its corner radius instead of ending sharply: a shade behind
+/// text that lies over pictures.
+pub var soft: u8 = 0;
 
 /// The eight directions of the outline, drawn under the text.
 const around = [_][2]f32{ .{ -1, -1 }, .{ 0, -1 }, .{ 1, -1 }, .{ -1, 0 }, .{ 1, 0 }, .{ -1, 1 }, .{ 0, 1 }, .{ 1, 1 } };
@@ -223,7 +231,10 @@ pub fn draw(cmds: c.Clay_RenderCommandArray, w: c_int, h: c_int) void {
         c.glUniform4f(u_rect, b.x, b.y, b.width, b.height);
         c.glUniform4f(u_color, col.r / 255, col.g / 255, col.b / 255, col.a / 255);
         c.glUniform1f(u_radius, radius);
+        const fades = cmd.userData == @as(?*anyopaque, &soft);
+        if (fades) c.glUniform1i(u_soft, 1);
         c.glDrawArrays(c.GL_TRIANGLE_STRIP, 0, 4);
+        if (fades) c.glUniform1i(u_soft, 0);
     }
     c.glDisable(c.GL_SCISSOR_TEST);
     c.glBindTexture(c.GL_TEXTURE_2D, 0);
