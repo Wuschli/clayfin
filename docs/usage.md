@@ -119,6 +119,9 @@ after Next Up:
   have its own browser profile, and with it its own YouTube login. With a login in `config.yml`, both are
   that user.
 - An app needs its own display server, such as `cage`.
+- Flatpak programs work too: `cage -- flatpak run <id>`. If one ends at once with "Can't find source path
+  /run/user/.../doc/...: Permission denied" in the journal, the service's group is not the main group of its
+  user; `flatpak run --no-documents-portal <id>` avoids that.
 - Clayfin cannot hand over the screen itself: `deploy/session.sh` runs Clayfin, starts the app when Clayfin
   quits with code 10, and Clayfin again when the app ends. Without the script (as with `./run.sh`) the apps
   are hidden. On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose

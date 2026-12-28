@@ -244,10 +244,13 @@ run_app() {
     rm -f "$QUIT"
     echo "session: starting $1${2:+ (keys $2)} (mouse $mouse)"
     [[ $mouse == off ]] && cursor=$(no_cursor)
+    # Without the capabilities the login session passes on (CAP_WAKE_ALARM, from
+    # pam_systemd): with them bwrap, and so every Flatpak, refuses to start.
+    local -a start=(setsid setpriv --ambient-caps=-all --inh-caps=-all bash -c "$1")
     if [[ -n $cursor ]]; then
-        XCURSOR_PATH=$cursor setsid bash -c "$1" &
+        XCURSOR_PATH=$cursor "${start[@]}" &
     else
-        setsid bash -c "$1" &
+        "${start[@]}" &
     fi
     app=$!
     APP=$app
