@@ -4,7 +4,8 @@
 #   deploy/install.sh               asks for the user Clayfin runs as: a new one or an existing one
 #   deploy/install.sh --user NAME   runs as NAME, creates it if there is none; asks nothing
 # On an update, the user of the installed service is the default.
-# Starts and enables nothing; existing settings in /etc/clayfin are kept.
+# Starts and enables nothing (clayfin-power is restarted if it runs, for its new
+# script); existing settings in /etc/clayfin are kept.
 set -eu
 usage() { echo "usage: $0 [--user NAME]" >&2; exit 2; }
 user=
@@ -100,6 +101,8 @@ sed -e "s|^User=tv\$|User=$user|" -e "s|^Group=tv\$|Group=$group|" deploy/clayfi
 install -m 644 "$tmp" /etc/systemd/system/clayfin.service
 install -m 644 deploy/clayfin-power.service /etc/systemd/system/
 systemctl daemon-reload
+# Runs all the time, so it would go on with the old script.
+systemctl try-restart clayfin-power.service
 
 # Ends what is left of a session of the user when it closes; read again without a restart.
 install -d /etc/systemd/logind.conf.d

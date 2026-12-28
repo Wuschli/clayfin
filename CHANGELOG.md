@@ -16,6 +16,8 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
   be set (`hold BTN_MODE` is the Xbox button). With an `apps` section in `/etc/clayfin/keys.yml`, add
   `hold KEY_RECORD` to its `close`.
 - Back on the start page (or on "Who is watching?") opens a menu to quit Clayfin or switch the profile.
+- A page to pair, connect and remove Bluetooth controllers, in the same menu.
+- `deploy/install.sh` restarts `clayfin-power.service` if it runs, so that it uses its new script.
 - `controller: keys` for an app in `apps.yml` makes a controller a keyboard there: YouTube can be used with it.
   Add it to the app in `/etc/clayfin/apps.yml`.
 - `clayfin-power.service` also starts Clayfin when a controller is switched on, or when its Xbox button is

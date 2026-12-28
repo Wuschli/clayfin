@@ -15,10 +15,22 @@ surround sound.
 - Coming back from an app, Clayfin always continues with the profile that was in use.
 - Which profile starts is set with `profile:` in [config.md](config.md).
 
+## Controllers
+
+Back on the start page, then "Controllers", lists the Bluetooth game controllers and searches for new ones while
+it is open:
+- To add one, hold its pair button until the light blinks fast; it appears as "New". Select pairs it, and lets
+  it connect by itself from then on whenever it is switched on ("trusted").
+- Select on a paired one: connect, disconnect (this switches an Xbox Series controller off), trust, or remove.
+- One that was paired with another device since has to be removed and paired again.
+
+It needs `bluetoothctl` (package `bluez`). Controllers with a cable or their own dongle need none of this.
+
 ## Using Clayfin
 
 **Start page:** My Media, Continue Watching, Next Up, the apps, and Recently Added per library.
-- Esc/Backspace (B on a controller) opens a menu to quit Clayfin or switch the profile.
+- Esc/Backspace (B on a controller) opens a menu to quit Clayfin, switch the profile or
+  manage the controllers.
 - Arrows select, Enter opens. In "Recently Added", Enter on a show starts its first unwatched episode.
 - Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop, at the
   end, and at once after a seek, a pause or a change of track or volume.

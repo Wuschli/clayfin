@@ -1559,6 +1559,7 @@ test {
     _ = @import("scroll.zig");
     _ = @import("stats.zig");
     _ = @import("stick.zig");
+    _ = @import("controllers.zig");
     _ = @import("tracks.zig");
     _ = @import("volume.zig");
     _ = @import("wol.zig");

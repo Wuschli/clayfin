@@ -122,7 +122,7 @@ For Debian 13 on x86_64, each [release](https://github.com/Wuschli/clayfin/relea
    is tapped; not within 10 s after Clayfin quit, as a controller may connect again by itself then.
    When Clayfin stops, Bluetooth controllers are disconnected (`controllers-off.sh`, 2 s after the stop), which
    switches an Xbox Series controller off. For it to connect again when switched on, it has to be trusted:
-   `bluetoothctl trust <address>`. `CONTROLLER=off` in the same file turns both off.
+   [Controllers](usage.md#controllers) in Clayfin does that when it pairs one. `CONTROLLER=off` in the same file turns both off.
    logind switches the machine off with the power key by default, so turn that off first:
 
        printf '[Login]\nHandlePowerKey=ignore\n' | sudo tee /etc/systemd/logind.conf.d/power-key.conf
@@ -146,7 +146,6 @@ terminal it keeps both. A kept user stays in the groups and keeps lingering. The
     sudo systemctl stop clayfin
     sudo deploy/install.sh              # asks again; Enter keeps the installed user
     sudo systemctl start clayfin
-    sudo systemctl restart clayfin-power    # if it is enabled, for a new power-key.sh
 
 The settings in `/etc/clayfin` are kept, so new defaults of `keys.yml`, `mpv.conf` or `apps.yml` do not reach
 them by themselves: compare them with the ones in the repository.

@@ -10,6 +10,7 @@ const Search = @import("search.zig").Search;
 const QuickConnect = @import("quickconnect.zig").QuickConnect;
 const picker_page = @import("picker.zig");
 const Picker = picker_page.Picker;
+const Controllers = @import("controllers.zig").Controllers;
 const profiles = @import("profiles.zig");
 const Info = @import("media_info.zig").Info;
 const fit = @import("text.zig").fit;
@@ -59,6 +60,7 @@ const Entry = enum {
     // Of the menu to leave Clayfin.
     quit,
     profiles,
+    controllers,
     cancel,
 
     fn label(entry: Entry) []const u8 {
@@ -73,6 +75,7 @@ const Entry = enum {
             .info => "Media info",
             .quit => "Quit Clayfin",
             .profiles => "Switch profile",
+            .controllers => "Controllers",
             .cancel => "Cancel",
         };
     }
@@ -121,6 +124,7 @@ const Menu = struct {
         var menu: Menu = .{ .item = .{ .Id = "", .Name = "Clayfin" } };
         menu.add(.quit);
         if (can_switch) menu.add(.profiles);
+        menu.add(.controllers);
         menu.add(.cancel);
         return menu;
     }
@@ -268,10 +272,13 @@ pub const Browser = struct {
     qr: Image = .{},
     /// "Who is watching?", instead of everything else.
     picker: ?Picker = null,
+    /// Over everything else, also over the picker.
+    controllers: ?Controllers = null,
     /// Another profile is in use since the last `takeSwitched`.
     switched: bool = false,
 
     pub fn deinit(self: *Browser) void {
+        self.closeControllers();
         self.cancel();
         self.closeMenu();
         if (self.quick) |*quick| quick.deinit();
@@ -392,10 +399,11 @@ pub const Browser = struct {
         const quick = self.pollQuick();
         const audio = self.pollAudio();
         const chose = if (self.picker) |*picker| picker.poll() else false;
+        const paired = if (self.controllers) |*page| page.poll() else false;
         const waking = self.waking.load(.acquire) and self.loading != null;
         const woke = waking != self.waking_shown;
         self.waking_shown = waking;
-        return self.pollSearch() or loaded or marked or quick or audio or woke or chose;
+        return self.pollSearch() or loaded or marked or quick or audio or woke or chose or paired;
     }
 
     /// Instead of everything else, as nothing works without a login.
@@ -458,6 +466,16 @@ pub const Browser = struct {
         self.message = "";
         self.picker = .{ .io = self.io, .gpa = self.gpa, .client = self.client, .wake = self.wake };
         self.picker.?.start(self.client.userId());
+    }
+
+    fn openControllers(self: *Browser) void {
+        self.controllers = .{ .io = self.io, .wake = self.wake };
+        self.controllers.?.start();
+    }
+
+    fn closeControllers(self: *Browser) void {
+        if (self.controllers) |*page| page.deinit();
+        self.controllers = null;
     }
 
     fn closePicker(self: *Browser) void {
@@ -629,6 +647,7 @@ pub const Browser = struct {
     /// Starts what another device asked for, over whatever is open.
     pub fn playRemote(self: *Browser, wanted: remote.Command.Play) void {
         self.closeMenu();
+        self.closeControllers();
         if (self.info) |*info| info.deinit();
         self.info = null;
         self.outdate();
@@ -749,7 +768,7 @@ pub const Browser = struct {
 
     /// Whether there is a context menu to open.
     pub fn hasMenu(self: *const Browser) bool {
-        if (self.menu != null) return false;
+        if (self.menu != null or self.controllers != null) return false;
         if (self.picker) |picker| return picker.removing == null and picker.selected < profiles.len();
         return self.currentMenu() != null;
     }
@@ -776,6 +795,7 @@ pub const Browser = struct {
                     .audio, .cancel => unreachable,
                     .quit => self.quit = true,
                     .profiles => self.openPicker(),
+                    .controllers => self.openControllers(),
                     .restart => self.load(.{ .restart = item }),
                     .info => self.load(.{ .info = item }),
                     .reset, .played, .unplayed => {
@@ -917,6 +937,10 @@ pub const Browser = struct {
 
     /// The left mouse button.
     pub fn click(self: *Browser, target: mouse.Target, clicks: u8) void {
+        if (self.controllers) |*page| {
+            if (!page.click(target)) self.closeControllers();
+            return;
+        }
         if (self.menu == null) if (self.picker) |*picker| return self.picked(picker.click(target));
         if (self.menu != null or self.info != null) switch (target) {
             .panel => return,
@@ -952,6 +976,7 @@ pub const Browser = struct {
 
     /// The right mouse button opens the context menu.
     pub fn rightClick(self: *Browser, target: ?mouse.Target) void {
+        if (self.controllers != null) return;
         if (self.menu == null) if (self.picker) |*picker| return picker.rightClick(target);
         if (self.menu != null or self.info != null) {
             if (target != null and target.? == .panel) return;
@@ -964,7 +989,7 @@ pub const Browser = struct {
 
     /// Positive steps lead right and down. Touchpads send fractions.
     pub fn wheel(self: *Browser, target: ?mouse.Target, right: f32, down: f32) void {
-        if (self.picker != null) return;
+        if (self.picker != null or self.controllers != null) return;
         if (self.menu) |*menu| {
             if (!menu.sub) return;
             // Whole tracks, but touchpads send fractions.
@@ -1032,6 +1057,10 @@ pub const Browser = struct {
     }
 
     fn act(self: *Browser, action: Action) void {
+        if (self.controllers) |*page| {
+            if (!page.handle(action)) self.closeControllers();
+            return;
+        }
         if (self.menu) |*menu| return self.handleMenu(menu, action);
         if (self.picker) |*picker| return self.picked(picker.handle(action));
         if (self.quick != null) {
@@ -1135,7 +1164,7 @@ pub const Browser = struct {
 
     /// Whether a real keyboard writes into the search field right now.
     pub fn typing(self: *const Browser) bool {
-        return self.picker == null and self.searchFree();
+        return self.picker == null and self.controllers == null and self.searchFree();
     }
 
     pub fn typed(self: *Browser, string: []const u8) void {
@@ -1229,7 +1258,7 @@ pub const Browser = struct {
         const inner = @max(w - 2 * pad, 1);
         const a = self.frame.allocator();
 
-        if (self.picker) |*picker| return self.layoutPicker(picker, a, w, h, s, pad, inner);
+        if (self.controllers != null or self.picker != null) return self.layoutOver(a, w, h, s, pad, inner);
         const loading = self.busy();
         const page = self.currentPage();
         const on_home = !loading and page == .home and self.home != null;
@@ -1335,7 +1364,8 @@ pub const Browser = struct {
         }
     };
 
-    fn layoutPicker(self: *Browser, picker: *Picker, a: std.mem.Allocator, w: f32, h: f32, s: f32, pad: f32, inner: f32) void {
+    /// The controllers, or "Who is watching?".
+    fn layoutOver(self: *Browser, a: std.mem.Allocator, w: f32, h: f32, s: f32, pad: f32, inner: f32) void {
         var root = ui.box(w, h, ui.none, 0);
         root.layout.layoutDirection = c.CLAY_TOP_TO_BOTTOM;
         root.layout.padding = .{ .left = @intFromFloat(pad), .right = @intFromFloat(pad), .top = @intFromFloat(pad), .bottom = 0 };
@@ -1347,9 +1377,10 @@ pub const Browser = struct {
         defer Clock.now(a, s).layout(w, pad, s, 0);
         const top = line(inner, back_h);
         ui.open(top);
-        if (mouse.enabled and self.client.userId() != null) roundButton(.back, .back, 44 * s, 24 * s, false);
+        if (mouse.enabled and (self.controllers != null or self.client.userId() != null)) roundButton(.back, .back, 44 * s, 24 * s, false);
         ui.close();
-        picker.layout(self.images, a, inner, @max(h - pad - back_h, 1), w, h, s);
+        const room = @max(h - pad - back_h, 1);
+        if (self.controllers) |*page| page.layout(a, inner, room, w, h, s) else self.picker.?.layout(self.images, a, inner, room, w, h, s);
     }
 
     fn layoutQuick(self: *Browser, code: []const u8, s: f32, w: f32, h: f32) void {
