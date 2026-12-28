@@ -13,8 +13,8 @@ set -u
 
 CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/clayfin}
 HOLD_US=500000 # how long `hold` keys are held, as in Clayfin
-# Buttons of a controller longer: the app gets them too, and Steam has the guide
-# button for its menu and, with another button, for shortcuts.
+# Buttons of a controller (BTN_...) longer: the app gets them too, and games and
+# Steam use most of them, also held for a moment.
 HOLD_PAD_US=1000000
 export CLAYFIN_LAUNCH="${XDG_RUNTIME_DIR:-/tmp}/clayfin-launch"
 QUIT="$CLAYFIN_LAUNCH.quit"
@@ -54,7 +54,7 @@ bind() {
 # The defaults, then the section `apps` of the keys file $1, if it has one.
 load_keys() {
     local section= line
-    bind close "KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK, hold BTN_MODE"
+    bind close "KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK, hold KEY_RECORD"
     bind quit "KEY_POWER"
     bind volume_up "KEY_VOLUMEUP"
     bind volume_down "KEY_VOLUMEDOWN"

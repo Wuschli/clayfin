@@ -32,6 +32,7 @@ const ABS_X = 0;
 const BTN_LEFT = 0x110;
 const BTN_TOUCH = 0x14a;
 const KEY_HOMEPAGE = 172;
+const KEY_RECORD = 167;
 const BTN_MODE = 0x13c;
 /// The buttons of a controller from 0x130 on, as evtest names them.
 const pad_buttons = [_][]const u8{
@@ -297,6 +298,7 @@ fn isGamepad(keys: []const u8) bool {
 /// send their guide button as KEY_HOMEPAGE, which on a remote ends the app at once.
 fn padButton(code: u16) ?[]const u8 {
     if (code == KEY_HOMEPAGE) return "BTN_MODE";
+    if (code == KEY_RECORD) return "KEY_RECORD"; // the share button of an Xbox controller
     if (code < 0x130 or code - 0x130 >= pad_buttons.len) return null;
     return pad_buttons[code - 0x130];
 }
@@ -493,7 +495,8 @@ test padButton {
     try std.testing.expectEqualStrings("BTN_THUMBR", padButton(0x13e).?);
     try std.testing.expectEqualStrings("BTN_MODE", padButton(KEY_HOMEPAGE).?);
     try std.testing.expectEqual(null, padButton(0x13f));
-    try std.testing.expectEqual(null, padButton(167)); // the share button
+    try std.testing.expectEqualStrings("KEY_RECORD", padButton(KEY_RECORD).?);
+    try std.testing.expectEqual(null, padButton(158));
 }
 
 test pointerKey {

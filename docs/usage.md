@@ -121,7 +121,9 @@ after Next Up:
 - An app needs its own display server, such as `cage`.
 - Flatpak programs work too: `cage -- flatpak run <id>`. If one ends at once with "Can't find source path
   /run/user/.../doc/...: Permission denied" in the journal, the service's group is not the main group of its
-  user; `flatpak run --no-documents-portal <id>` avoids that.
+  user; `flatpak run --no-documents-portal <id>` avoids that. If one starts only after a minute when it was
+  ended shortly before, it waits for a desktop portal that ended with its display; `--no-session-bus` avoids
+  that, for programs that do not need D-Bus (Moonlight does not).
 - Clayfin cannot hand over the screen itself: `deploy/session.sh` runs Clayfin, starts the app when Clayfin
   quits with code 10, and Clayfin again when the app ends. Without the script (as with `./run.sh`) the apps
   are hidden. On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose
@@ -132,8 +134,9 @@ after Next Up:
 
 Keys while an app runs (section `apps` of `keys.yml`), by default:
 - Home (on the remote a long press of Back), or holding Escape or Back: end the app.
-- Holding the Xbox (guide) button of a controller for a second: end the app. The app gets the button too, so a
-  short press still opens Steam's menu; pressed together with another button, it does not end the app.
+- Holding the share button of an Xbox Series controller: end the app. For a controller without one, `close` can
+  have another button, such as `hold BTN_MODE` (the Xbox button, held for a second). The app gets the buttons
+  too, and Steam opens a menu of its own when the Xbox button is held.
 - Power: end the app and the session.
 - Volume keys: change the system's volume as in Clayfin, shown in the same indicator on top of the app.
 - Back becomes Escape in the app, so a browser goes back in its web app, not in its history; Home reaches only

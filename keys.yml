@@ -35,10 +35,11 @@ gamepad:
 # shows them, because the script reads the input devices directly.
 # close: back to Clayfin. quit: ends the app and the session. volume_up,
 # volume_down, mute: the system's volume, as in Clayfin.
-# The remote sends a long press of Back as KEY_HOMEPAGE. BTN_MODE is the Xbox
-# button of a controller; buttons of controllers are held for a second.
+# The remote sends a long press of Back as KEY_HOMEPAGE. KEY_RECORD is the
+# share button of an Xbox Series controller, BTN_MODE the Xbox button of any
+# (Steam uses it too); a BTN_... with `hold` is held for a second.
 apps:
-  close: [KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK, hold BTN_MODE]
+  close: [KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK, hold KEY_RECORD]
   quit: [KEY_POWER]
   volume_up: [KEY_VOLUMEUP]
   volume_down: [KEY_VOLUMEDOWN]
