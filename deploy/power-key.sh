@@ -6,7 +6,8 @@
 # plugged in later. To watch only some, set DEVICES in
 # /etc/clayfin/power-key.conf, e.g. DEVICES="/dev/input/by-id/usb-MyRemote-*-event-kbd".
 # A game controller starts it too, when it connects (is switched on) or when its
-# guide button (the Xbox button) is tapped. CONTROLLER=off there turns that off.
+# guide button (the Xbox button) is tapped. CONTROLLER=off there turns that
+# off, and controllers-off.sh as well.
 set -u
 
 UNIT=clayfin.service

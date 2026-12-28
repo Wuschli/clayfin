@@ -19,7 +19,8 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
 - `controller: keys` for an app in `apps.yml` makes a controller a keyboard there: YouTube can be used with it.
   Add it to the app in `/etc/clayfin/apps.yml`.
 - `clayfin-power.service` also starts Clayfin when a controller is switched on, or when its Xbox button is
-  tapped; `CONTROLLER=off` in `/etc/clayfin/power-key.conf` turns that off.
+  tapped. When Clayfin stops, Bluetooth controllers are switched off. `CONTROLLER=off` in
+  `/etc/clayfin/power-key.conf` turns both off.
 - Fixed: Flatpak programs took 5 seconds to end, as they were not told to.
 - Fixed: Flatpak programs in `apps.yml` did not start ("bwrap: Unexpected capabilities but not setuid").
 

@@ -120,7 +120,9 @@ For Debian 13 on x86_64, each [release](https://github.com/Wuschli/clayfin/relea
    runs, the key quits it through `keys.yml`; if it is still running 10 s later, the service stops it.
    It also starts Clayfin when a game controller connects, so when it is switched on, or when its Xbox button
    is tapped; not within 10 s after Clayfin quit, as a controller may connect again by itself then.
-   `CONTROLLER=off` in the same file turns that off.
+   When Clayfin stops, Bluetooth controllers are disconnected (`controllers-off.sh`, 2 s after the stop), which
+   switches an Xbox Series controller off. For it to connect again when switched on, it has to be trusted:
+   `bluetoothctl trust <address>`. `CONTROLLER=off` in the same file turns both off.
    logind switches the machine off with the power key by default, so turn that off first:
 
        printf '[Login]\nHandlePowerKey=ignore\n' | sudo tee /etc/systemd/logind.conf.d/power-key.conf
