@@ -105,9 +105,24 @@ const linux_keys = blk: {
     break :blk keys;
 };
 
-/// The code of a Linux key name such as `KEY_SELECT`, as evdev counts.
+/// The buttons of controllers, for apps; Clayfin's own come from SDL.
+const linux_buttons = blk: {
+    @setEvalBranchQuota(10_000_000);
+    var keys: []const LinuxKey = &.{};
+    for (@typeInfo(c).@"struct".decls) |decl| {
+        if (!std.mem.startsWith(u8, decl.name, "BTN_")) continue;
+        keys = keys ++ .{LinuxKey{ .name = decl.name, .code = @field(c, decl.name) }};
+    }
+    break :blk keys;
+};
+
+/// The code of a Linux key name such as `KEY_SELECT`, or of a button such as
+/// `BTN_SOUTH`, as evdev counts.
 pub fn linuxCode(name: []const u8) ?u32 {
     for (linux_keys) |key| {
+        if (std.mem.eql(u8, key.name, name)) return key.code;
+    }
+    for (linux_buttons) |key| {
         if (std.mem.eql(u8, key.name, name)) return key.code;
     }
     return null;

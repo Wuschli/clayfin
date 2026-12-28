@@ -13,6 +13,8 @@
 # KEY_SELECT, which Chrome ignores entirely.
 # "mouse: on" or "mouse: off" gives the app the mouse or not. Without it the app
 # does as Clayfin: with --tv (as on the TV) no mouse and no cursor.
+# "controller: keys" makes a game controller a keyboard for the app: D-pad and left
+# stick are the arrow keys, A Enter, B Escape, Start play/pause. Not for games.
 # "users: alice, bob" shows the app only to these Jellyfin users (profiles).
 # In the command, {user} is the Jellyfin user in use (lower case, other
 # characters than letters, digits, - and _ become _), {user_id} the user's id:
@@ -21,8 +23,9 @@
 # first user to keep its login.
 # An example, commented out: YouTube's TV interface in Chrome inside cage. Neither
 # is needed by Clayfin; install google-chrome and cage, then remove the "# " in
-# front of the three lines. YouTube's TV interface only shows up for a TV
+# front of the four lines. YouTube's TV interface only shows up for a TV
 # browser, hence the user agent.
 # YouTube:
 #   keys: KEY_SELECT=KEY_ENTER
+#   controller: keys
 #   command: cage -- google-chrome --user-data-dir="$HOME/.local/state/clayfin/chrome/{user}" --ozone-platform=wayland --kiosk --no-first-run --noerrdialogs --user-agent="Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.0 TV Safari/537.36" https://www.youtube.com/tv

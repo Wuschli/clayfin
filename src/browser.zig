@@ -56,6 +56,10 @@ const Entry = enum {
     library,
     hide,
     info,
+    // Of the menu to leave Clayfin.
+    quit,
+    profiles,
+    cancel,
 
     fn label(entry: Entry) []const u8 {
         return switch (entry) {
@@ -67,11 +71,14 @@ const Entry = enum {
             .library => "Show in library",
             .hide => "Remove from Next Up",
             .info => "Media info",
+            .quit => "Quit Clayfin",
+            .profiles => "Switch profile",
+            .cancel => "Cancel",
         };
     }
 };
 
-/// Context menu of an item.
+/// Context menu of an item, or the one to leave Clayfin (`leave`).
 const Menu = struct {
     item: jellyfin.Item,
     entries: [std.enums.values(Entry).len]Entry = undefined,
@@ -107,6 +114,14 @@ const Menu = struct {
         if (direct and item.SeriesId != null) menu.add(.library);
         if (next_up and item.SeriesId != null) menu.add(.hide);
         menu.add(.info);
+        return menu;
+    }
+
+    fn leave(can_switch: bool) Menu {
+        var menu: Menu = .{ .item = .{ .Id = "", .Name = "Clayfin" } };
+        menu.add(.quit);
+        if (can_switch) menu.add(.profiles);
+        menu.add(.cancel);
         return menu;
     }
 
@@ -245,6 +260,8 @@ pub const Browser = struct {
     page: usize = 1,
     /// An app was chosen; Clayfin quits for it.
     launch: ?usize = null,
+    /// Chosen in the menu; Clayfin quits.
+    quit: bool = false,
     /// Shows its code instead of a page, until it logged in.
     quick: ?QuickConnect = null,
     /// Leads the phone to Jellyfin's Quick Connect page, with the code.
@@ -451,11 +468,11 @@ pub const Browser = struct {
     fn picked(self: *Browser, outcome: picker_page.Outcome) void {
         switch (outcome) {
             .none => {},
-            // Without a profile in use there is nothing to go back to.
+            // Without a profile in use there is no page to go back to.
             .back => if (self.client.userId() != null) {
                 self.closePicker();
                 if (self.home == null) self.load(.home) else self.refresh();
-            },
+            } else self.openLeave(),
             .add => self.startQuickConnect(),
             .chosen => |profile| {
                 const same = if (self.client.userId()) |id| std.mem.eql(u8, id, profile.id()) else false;
@@ -732,8 +749,9 @@ pub const Browser = struct {
 
     /// Whether there is a context menu to open.
     pub fn hasMenu(self: *const Browser) bool {
+        if (self.menu != null) return false;
         if (self.picker) |picker| return picker.removing == null and picker.selected < profiles.len();
-        return self.menu == null and self.currentMenu() != null;
+        return self.currentMenu() != null;
     }
 
     fn handleMenu(self: *Browser, menu: *Menu, action: Action) void {
@@ -752,9 +770,12 @@ pub const Browser = struct {
                     menu.sub_pinned = false;
                     return;
                 }
+                if (entry == .cancel) return self.dismiss();
                 self.closeMenu();
                 switch (entry) {
-                    .audio => unreachable,
+                    .audio, .cancel => unreachable,
+                    .quit => self.quit = true,
+                    .profiles => self.openPicker(),
                     .restart => self.load(.{ .restart = item }),
                     .info => self.load(.{ .info = item }),
                     .reset, .played, .unplayed => {
@@ -807,7 +828,12 @@ pub const Browser = struct {
     /// Closes the menu, also from within the tracks.
     fn dismiss(self: *Browser) void {
         self.closeMenu();
-        self.pageFree();
+        if (self.picker == null) self.pageFree();
+    }
+
+    /// The menu to leave Clayfin, where back has no page to go to.
+    fn openLeave(self: *Browser) void {
+        self.menu = .leave(self.picker == null and self.home != null and self.client.usesProfiles());
     }
 
     fn closeMenu(self: *Browser) void {
@@ -891,7 +917,7 @@ pub const Browser = struct {
 
     /// The left mouse button.
     pub fn click(self: *Browser, target: mouse.Target, clicks: u8) void {
-        if (self.picker) |*picker| return self.picked(picker.click(target));
+        if (self.menu == null) if (self.picker) |*picker| return self.picked(picker.click(target));
         if (self.menu != null or self.info != null) switch (target) {
             .panel => return,
             .entry => |i| {
@@ -926,7 +952,7 @@ pub const Browser = struct {
 
     /// The right mouse button opens the context menu.
     pub fn rightClick(self: *Browser, target: ?mouse.Target) void {
-        if (self.picker) |*picker| return picker.rightClick(target);
+        if (self.menu == null) if (self.picker) |*picker| return picker.rightClick(target);
         if (self.menu != null or self.info != null) {
             if (target != null and target.? == .panel) return;
             return if (self.menu != null) self.dismiss() else self.act(.back);
@@ -1006,17 +1032,16 @@ pub const Browser = struct {
     }
 
     fn act(self: *Browser, action: Action) void {
+        if (self.menu) |*menu| return self.handleMenu(menu, action);
         if (self.picker) |*picker| return self.picked(picker.handle(action));
         if (self.quick != null) {
             // Back to the profiles, if Quick Connect was to add one.
-            if (action == .back and profiles.len() > 0) {
-                self.quick.?.deinit();
-                self.quick = null;
-                self.openPicker();
-            }
-            return; // quitting still works
+            if (action != .back) return;
+            if (profiles.len() == 0) return self.openLeave();
+            self.quick.?.deinit();
+            self.quick = null;
+            return self.openPicker();
         }
-        if (self.menu) |*menu| return self.handleMenu(menu, action);
         if (self.info) |*info| {
             if (info.handle(action)) return;
             info.deinit();
@@ -1033,12 +1058,13 @@ pub const Browser = struct {
             if (action == .back and (self.home != null or self.search != null)) {
                 self.cancel();
                 self.refresh();
-            }
+            } else if (action == .back) self.openLeave();
             return;
         }
         if (self.currentPage() == .search) return self.handleSearch(action);
         if (action == .search) return self.openSearch();
         if (self.currentPage() == .list) return self.handleList(action);
+        if (action == .back) return self.openLeave();
         if (self.home == null) {
             if (action == .select) self.load(.home); // retry
             return;
@@ -1317,6 +1343,7 @@ pub const Browser = struct {
         defer ui.close();
         // The mouse's way back to the start page.
         const back_h = 64 * s;
+        defer if (self.menu) |*menu| self.layoutMenu(menu, w, h, s);
         defer Clock.now(a, s).layout(w, pad, s, 0);
         const top = line(inner, back_h);
         ui.open(top);

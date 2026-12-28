@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Other programs, such as a browser for YouTube, from a file with lines
 //! `Name: command`, or `Name:` followed by indented `command:`, `image:`,
-//! `keys:`, `mouse:` and `users:`. In the command, `{user}` and `{user_id}`
+//! `keys:`, `mouse:`, `controller:` and `users:`. In the command, `{user}` and `{user_id}`
 //! stand for the Jellyfin user in use. Clayfin does not start them itself: it hands the command to the
 //! script around it (deploy/session.sh) and quits, so the program gets the
 //! screen and the input. The script starts Clayfin again afterwards.
@@ -17,6 +17,8 @@ pub const App = struct {
     keys: []const u8 = "",
     /// Whether the app gets the mouse; null: as Clayfin (`--tv` is without).
     mouse: ?bool = null,
+    /// Whether a game controller is a keyboard for the app.
+    controller_keys: bool = false,
     /// The Jellyfin users that see it, as "alice, bob". Empty: everyone.
     users: []const u8 = "",
 };
@@ -74,6 +76,10 @@ fn parse(arena: std.mem.Allocator, text: []const u8) ![]const App {
                     std.log.warn("apps line {d}: mouse is on or off", .{number});
                     break :blk null;
                 };
+            } else if (std.mem.eql(u8, key, "controller")) {
+                app.controller_keys = std.ascii.eqlIgnoreCase(value, "keys");
+                if (!app.controller_keys and !std.ascii.eqlIgnoreCase(value, "app"))
+                    std.log.warn("apps line {d}: controller is keys or app", .{number});
             } else std.log.warn("apps line {d}: unknown key", .{number});
             continue;
         }
@@ -180,8 +186,9 @@ pub fn launch(io: std.Io, index: usize, mouse: bool, linux_code: LinuxCode, user
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = w.buffered() });
 }
 
-/// Three lines: the command; the keys the app remaps as "code=code" pairs,
-/// for the key proxy (keyproxy.zig), 0 is no key; "mouse on" or "mouse off".
+/// Four lines: the command; the keys the app remaps as "code=code" pairs,
+/// for the key proxy (keyproxy.zig), 0 is no key; "mouse on" or "mouse off";
+/// "controller keys" or "controller app".
 /// The script only knows codes: Linux's key names are in a header it may not
 /// have.
 fn handoverText(w: *std.Io.Writer, app: App, mouse: bool, linux_code: LinuxCode, user: User) !void {
@@ -189,6 +196,7 @@ fn handoverText(w: *std.Io.Writer, app: App, mouse: bool, linux_code: LinuxCode,
     try w.writeByte('\n');
     try writeKeys(w, app, linux_code);
     try w.print("\nmouse {s}\n", .{if (app.mouse orelse mouse) "on" else "off"});
+    try w.print("controller {s}\n", .{if (app.controller_keys) "keys" else "app"});
 }
 
 /// With `{user}` as a name that is safe in the shell and in paths, and
@@ -264,6 +272,7 @@ test parse {
         \\  image: tube.png
         \\  keys: KEY_SELECT=KEY_ENTER
         \\  mouse: On
+        \\  controller: keys
         \\  users: Alice, bob
         \\  command: chrome https://tube.example/
         \\No command:
@@ -282,6 +291,7 @@ test parse {
     try std.testing.expectEqualStrings("", apps[0].keys);
     try std.testing.expectEqual(true, apps[2].mouse);
     try std.testing.expectEqual(null, apps[0].mouse);
+    try std.testing.expect(apps[2].controller_keys and !apps[0].controller_keys);
     try std.testing.expect(forUser(apps[0], "anyone"));
     try std.testing.expect(forUser(apps[2], "alice") and forUser(apps[2], "Bob") and !forUser(apps[2], "kid"));
 }
@@ -309,11 +319,11 @@ test handoverText {
     var buf: [256]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buf);
     try handoverText(&w, .{ .name = "A", .command = "cage -- x" }, false, testCode, test_user);
-    try std.testing.expectEqualStrings("cage -- x\n\nmouse off\n", w.buffered());
+    try std.testing.expectEqualStrings("cage -- x\n\nmouse off\ncontroller app\n", w.buffered());
 
     w = .fixed(&buf);
     try handoverText(&w, .{ .name = "A", .command = "cage -- x", .mouse = false }, true, testCode, test_user);
-    try std.testing.expectEqualStrings("cage -- x\n\nmouse off\n", w.buffered());
+    try std.testing.expectEqualStrings("cage -- x\n\nmouse off\ncontroller app\n", w.buffered());
 
     w = .fixed(&buf);
     try handoverText(&w, .{
@@ -321,6 +331,7 @@ test handoverText {
         .command = "cage -- x",
         .keys = "[KEY_SELECT = KEY_ENTER, KEY_NOPE=KEY_ENTER, KEY_BACK, KEY_BACK=none, KEY_SELECT=Return,]",
         .mouse = true,
+        .controller_keys = true,
     }, false, testCode, test_user);
-    try std.testing.expectEqualStrings("cage -- x\n353=28 158=0\nmouse on\n", w.buffered());
+    try std.testing.expectEqualStrings("cage -- x\n353=28 158=0\nmouse on\ncontroller keys\n", w.buffered());
 }

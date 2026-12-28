@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Runs Clayfin, and the apps chosen in it (apps.yml): Clayfin quits with code
 # 10 and leaves the command in $CLAYFIN_LAUNCH (on a second line the keys the
-# app remaps, on a third "mouse on" or "mouse off"), then the app gets the
+# app remaps, on a third "mouse on" or "mouse off", on a fourth "controller
+# keys" or "controller app"), then the app gets the
 # screen.
 # While it runs, the keys of the section `apps` in keys.yml (from --keys, like
 # Clayfin) work: `close` ends the app and starts Clayfin again, `quit` ends the
@@ -73,11 +74,13 @@ load_keys() {
 
 # The keys of all keyboards, also the remote, as evtest prints them. The key
 # proxy takes them over and passes them on to the app, changed as $1 says.
-# With $2 "off" it also takes the mice, so the app gets none.
+# With $2 "off" it also takes the mice, so the app gets none; with $3 "keys"
+# also the controllers, which are keyboards for the app.
 listen() {
-    local -a mouse=()
-    [[ ${2:-on} == off ]] && mouse=(--no-mouse)
-    "$CLAYFIN" --key-proxy "$1" "${mouse[@]}"
+    local -a options=()
+    [[ ${2:-on} == off ]] && options+=(--no-mouse)
+    [[ ${3:-app} == keys ]] && options+=(--pad-keys)
+    "$CLAYFIN" --key-proxy "$1" "${options[@]}"
 }
 
 # A cursor theme whose cursor is invisible, for XCURSOR_PATH: the display
@@ -254,11 +257,11 @@ alive() {
 }
 
 # Runs command $1 with the keys $2 changed (see DEFAULT_KEYS), and with the
-# mouse if $3 is not "off". Returns 1 if `quit` ended it.
+# mouse if $3 is not "off", and controllers as keyboards if $4 is "keys". Returns 1 if `quit` ended it.
 run_app() {
-    local app watcher mouse=${3:-on} cursor=
+    local app watcher mouse=${3:-on} controller=${4:-app} cursor=
     rm -f "$QUIT"
-    echo "session: starting $1${2:+ (keys $2)} (mouse $mouse)"
+    echo "session: starting $1${2:+ (keys $2)} (mouse $mouse, controller $controller)"
     [[ $mouse == off ]] && cursor=$(no_cursor)
     # Without the capabilities the login session passes on (CAP_WAKE_ALARM, from
     # pam_systemd): with them bwrap, and so every Flatpak, refuses to start.
@@ -271,7 +274,7 @@ run_app() {
     app=$!
     APP=$app
     # The app's display server picks up the proxy's keyboards when they appear.
-    setsid "$0" --watch "$app" "$KEYS" "$DEFAULT_KEYS ${2:-}" "$mouse" &
+    setsid "$0" --watch "$app" "$KEYS" "$DEFAULT_KEYS ${2:-}" "$mouse" "$controller" &
     watcher=$!
     WATCHER=$watcher
     wait "$app"
@@ -306,7 +309,7 @@ stop() {
 if [[ ${1:-} == --watch ]]; then
     trap '' PIPE # a volume overlay that ended does not end the watcher
     load_keys "$3"
-    listen "$4" "${5:-on}" | handle_keys "$2"
+    listen "$4" "${5:-on}" "${6:-app}" | handle_keys "$2"
     exit 0
 fi
 
@@ -332,10 +335,10 @@ while true; do
     code=$?
     CLAYFIN_PID=
     [[ $code == 10 && -s $CLAYFIN_LAUNCH ]] || exit "$code"
-    # The command, the keys of the app (maybe none), and its mouse.
-    command= app_keys= app_mouse=
-    { IFS= read -r command; IFS= read -r app_keys; IFS= read -r app_mouse; } <"$CLAYFIN_LAUNCH"
-    run_app "$command" "$app_keys" "${app_mouse#mouse }" || exit 0
+    # The command, the keys of the app (maybe none), its mouse and controller.
+    command= app_keys= app_mouse= app_controller=
+    { IFS= read -r command; IFS= read -r app_keys; IFS= read -r app_mouse; IFS= read -r app_controller; } <"$CLAYFIN_LAUNCH"
+    run_app "$command" "$app_keys" "${app_mouse#mouse }" "${app_controller#controller }" || exit 0
     # Clayfin then does not wake the TV again (tv_mac).
     export CLAYFIN_AFTER_APP=1
 done

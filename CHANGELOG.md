@@ -15,6 +15,11 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
 - Holding the share button of an Xbox Series controller ends an app and returns to Clayfin; other buttons can
   be set (`hold BTN_MODE` is the Xbox button). With an `apps` section in `/etc/clayfin/keys.yml`, add
   `hold KEY_RECORD` to its `close`.
+- Back on the start page (or on "Who is watching?") opens a menu to quit Clayfin or switch the profile.
+- `controller: keys` for an app in `apps.yml` makes a controller a keyboard there: YouTube can be used with it.
+  Add it to the app in `/etc/clayfin/apps.yml`.
+- `clayfin-power.service` also starts Clayfin when a controller is switched on, or when its Xbox button is
+  tapped; `CONTROLLER=off` in `/etc/clayfin/power-key.conf` turns that off.
 - Fixed: Flatpak programs took 5 seconds to end, as they were not told to.
 - Fixed: Flatpak programs in `apps.yml` did not start ("bwrap: Unexpected capabilities but not setuid").
 

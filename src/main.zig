@@ -1006,10 +1006,15 @@ pub fn main(init: std.process.Init) !u8 {
             mouse.enabled = false;
         } else if (std.mem.eql(u8, arg, "--key-proxy")) {
             // For deploy/session.sh while an app runs, not Clayfin itself.
-            // `--key-proxy MAP [--no-mouse]`
+            // `--key-proxy MAP [--no-mouse] [--pad-keys]`
             const map = args.next() orelse "";
-            const no_mouse = if (args.next()) |a| std.mem.eql(u8, a, "--no-mouse") else false;
-            return keyproxy.run(init.io, map, !no_mouse, keymap.linuxName);
+            var no_mouse = false;
+            var pads_as_keys = false;
+            while (args.next()) |a| {
+                if (std.mem.eql(u8, a, "--no-mouse")) no_mouse = true;
+                if (std.mem.eql(u8, a, "--pad-keys")) pads_as_keys = true;
+            }
+            return keyproxy.run(init.io, map, !no_mouse, pads_as_keys, keymap.linuxName);
         } else if (std.mem.eql(u8, arg, "--volume-overlay")) {
             // Also for deploy/session.sh: the volume keys in an app. Takes
             // Clayfin's arguments for the icons in config.yml.
@@ -1428,6 +1433,7 @@ pub fn main(init: std.process.Init) !u8 {
                 if (try perform(mpv, window, &browser, a, &running)) dirty = true;
             };
         }
+        if (browser.quit) running = false;
         if (browser.takeLaunch()) |i| {
             if (apps.launch(init.io, i, mouse.enabled, keymap.linuxCode, browser.appUser())) {
                 exit_code = apps.exit_code;

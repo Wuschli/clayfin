@@ -41,20 +41,21 @@ pub fn moved(which: c.SDL_JoystickID, axis: u8, value: i16) void {
 /// is a new one.
 pub fn settled(which: c.SDL_JoystickID, now: u64) ?Action {
     if (which != pad) return null;
-    const new = towards();
+    const new = towards(x, y, direction);
     if (new == direction) return null;
     direction = new;
     repeat_at = if (new != null) now + first_ms else never;
     return new;
 }
 
-fn towards() ?Action {
-    const horizontal: Action = if (x < 0) .left else .right;
-    const vertical: Action = if (y < 0) .up else .down;
-    const ax = @abs(x);
-    const ay = @abs(y);
+/// Where a stick at this position points to, after it pointed to `current`.
+pub fn towards(px: i32, py: i32, current: ?Action) ?Action {
+    const horizontal: Action = if (px < 0) .left else .right;
+    const vertical: Action = if (py < 0) .up else .down;
+    const ax = @abs(px);
+    const ay = @abs(py);
     // Close to the diagonal the direction stays as it is.
-    if (direction) |d| {
+    if (current) |d| {
         if (d == horizontal and ax > rest and (ay < push or ay * 3 < ax * 4)) return d;
         if (d == vertical and ay > rest and (ax < push or ax * 3 < ay * 4)) return d;
     }

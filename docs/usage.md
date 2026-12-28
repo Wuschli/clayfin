@@ -18,6 +18,7 @@ surround sound.
 ## Using Clayfin
 
 **Start page:** My Media, Continue Watching, Next Up, the apps, and Recently Added per library.
+- Esc/Backspace (B on a controller) opens a menu to quit Clayfin or switch the profile.
 - Arrows select, Enter opens. In "Recently Added", Enter on a show starts its first unwatched episode.
 - Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop, at the
   end, and at once after a seek, a pause or a change of track or volume.
@@ -112,6 +113,7 @@ after Next Up:
       image: youtube.png           # PNG, 16:9, next to apps.yml or else in images/ of the working directory
       keys: KEY_SELECT=KEY_ENTER   # other keys for this app (Chrome ignores the remote's OK, KEY_SELECT)
       mouse: on                    # or off; default: as Clayfin
+      controller: keys             # a controller is a keyboard; default: app, the app gets it as it is
       users: alice, bob            # only for these Jellyfin users; default: everyone
 
 - `{user}` in the command is the user in use, made safe for the shell and for paths (lower case; other
@@ -119,6 +121,10 @@ after Next Up:
   have its own browser profile, and with it its own YouTube login. With a login in `config.yml`, both are
   that user.
 - An app needs its own display server, such as `cage`.
+- `controller: keys` is for apps that only know a keyboard, such as YouTube, not for games. The D-pad and the
+  left stick are the arrow keys, A is Enter, B Escape, Start play/pause, LB and RB rewind and fast forward.
+  `keys:` changes that and gives other buttons a key, with the names evtest shows:
+  `keys: KEY_SELECT=KEY_ENTER, BTN_NORTH=KEY_SPACE, BTN_TL=none`. Holding the share button still ends the app.
 - Flatpak programs work too: `cage -- flatpak run <id>`. If one ends at once with "Can't find source path
   /run/user/.../doc/...: Permission denied" in the journal, the service's group is not the main group of its
   user; `flatpak run --no-documents-portal <id>` avoids that. If one starts only after a minute when it was
@@ -152,6 +158,8 @@ How it works:
 - `keys:`: the script runs `clayfin --key-proxy`, which takes over the keyboards and passes their keys on
   through virtual keyboards (`/dev/uinput`, made usable for the group `input` by
   `deploy/70-clayfin-uinput.rules`).
+- `controller: keys`: the key proxy takes the controllers over too (the app does not see them any more) and
+  passes them on through a virtual keyboard each.
 - Mouse: an app has the mouse when Clayfin has it, so with `--tv` it gets none: the key proxy also takes over
   the mice, touchpads and wheels and passes on only their keys, and the script gives the app a cursor theme
   whose cursor is invisible (`XCURSOR_PATH`), as cage draws a cursor as long as a mouse exists. `mouse: on`
