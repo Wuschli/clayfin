@@ -7,7 +7,7 @@
 const std = @import("std");
 const c = @import("c");
 
-pub const Action = enum { up, down, left, right, select, back, menu, search, fullscreen, play_pause, previous, next, volume_up, volume_down, mute, stats, quit };
+pub const Action = enum { up, down, left, right, select, back, menu, search, fullscreen, play_pause, previous, next, volume_up, volume_down, mute, stats, quit, quit_menu };
 const Key = struct {
     /// `raw` is the code of the system, the others belong to SDL.
     kind: enum { key, raw, button },
@@ -56,7 +56,7 @@ const defaults =
     \\  back: [b]
     \\  menu: [y, hold a]
     \\  search: [x]
-    \\  quit: [start]
+    \\  quit_menu: [guide]
 ;
 
 var bindings: [128]Binding = undefined;

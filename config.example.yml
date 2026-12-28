@@ -36,6 +36,10 @@ server: http://192.168.1.10:8096
 # credits, or off.
 #next_episode_before: 30
 
+# Whether back opens the menu to quit Clayfin on the start page (and others
+# without a page to go back to): on or off.
+#back_opens_menu: off
+
 # Wake-on-LAN: the server, if it does not answer (Clayfin waits up to 3 min),
 # and the TV, when Clayfin starts.
 #server_mac: aa:bb:cc:dd:ee:ff

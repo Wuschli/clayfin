@@ -20,7 +20,7 @@ keyboard:
   volume_down: [VolumeDown]
   mute: [Mute]
   stats: [I]
-  quit: [Q, Power]
+  quit: [Q, Power]  # `quit_menu` asks first, in the menu that also has the controllers
 gamepad:
   up: [dpup]
   down: [dpdown]
@@ -30,7 +30,7 @@ gamepad:
   back: [b]
   menu: [y, hold a]
   search: [x]
-  quit: [start]
+  quit_menu: [guide]  # the Xbox button; `quit: [start]` would quit at once
 # While an app from apps.yml runs, read by deploy/session.sh. Keys as evtest
 # shows them, because the script reads the input devices directly.
 # close: back to Clayfin. quit: ends the app and the session. volume_up,

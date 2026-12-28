@@ -24,6 +24,8 @@ pub const Config = struct {
     /// Without full subtitles, those that only translate foreign parts show
     /// when they are in the language of the audio.
     forced_subtitles: bool = true,
+    /// Where back has no page to go to, it opens the menu to quit.
+    back_opens_menu: bool = false,
     /// Paused or on the start page, the picture dims after this many minutes
     /// without a key. 0: never.
     dim_after: u32 = 5,
@@ -154,6 +156,11 @@ fn parse(arena: std.mem.Allocator, text: []const u8) !Config {
                 std.log.err("config line {d}: 'forced_subtitles' takes on or off", .{number});
                 return error.InvalidConfig;
             }
+        } else if (std.mem.eql(u8, key, "back_opens_menu")) {
+            config.back_opens_menu = if (std.mem.eql(u8, v, "on")) true else if (std.mem.eql(u8, v, "off")) false else {
+                std.log.err("config line {d}: 'back_opens_menu' takes on or off", .{number});
+                return error.InvalidConfig;
+            };
         } else if (std.mem.eql(u8, key, "icons")) {
             section = .icons;
         } else if (std.mem.eql(u8, key, "icon_font")) {
@@ -232,6 +239,7 @@ test parse {
         \\  zh: [de, en, none]
         \\dim_after: 10 min
         \\forced_subtitles: off
+        \\back_opens_menu: on
         \\server_mac: aa:bb:cc:dd:ee:ff  # NAS
         \\refresh_rate: match
         \\refresh_rate_wait: 5 s
@@ -258,6 +266,7 @@ test parse {
     try std.testing.expectEqualStrings("x#y", value(" x#y # z"));
     try std.testing.expectEqual(10, config.dim_after);
     try std.testing.expect(!config.forced_subtitles);
+    try std.testing.expect(config.back_opens_menu);
     try std.testing.expectEqual(0xff, config.server_mac.?[5]);
     try std.testing.expect(config.tv_mac == null);
     try std.testing.expect(config.match_refresh_rate);
@@ -275,6 +284,7 @@ test parse {
     try std.testing.expectEqualStrings("", quick.external_url);
     try std.testing.expectEqual(5, quick.dim_after);
     try std.testing.expect(quick.forced_subtitles);
+    try std.testing.expect(!quick.back_opens_menu);
     try std.testing.expectEqualStrings("", quick.icon_font);
     try std.testing.expectEqual(0, quick.icons.len);
     try std.testing.expect(quick.profile == .ask);

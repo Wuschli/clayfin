@@ -5,8 +5,8 @@ surround sound.
 
 ## Profiles
 
-- Open "Who is watching?" with the picture at the right end of "My Media" (behind the search button): a card
-  for each profile, and one to add another with Quick Connect.
+- The picture at the right end of "My Media" (behind the search button) opens a menu; "Switch profile" there
+  leads to "Who is watching?": a card for each profile, and one to add another with Quick Connect.
 - Select switches to a profile; the menu key (or the right mouse button) removes one from this box.
 - Each profile has its own start page and its own shows removed from Next Up; other devices control Clayfin
   as that user.
@@ -17,8 +17,8 @@ surround sound.
 
 ## Controllers
 
-Back on the start page, then "Controllers", lists the Bluetooth game controllers and searches for new ones while
-it is open:
+The profile's picture on the start page or the Xbox button, then "Controllers", lists the Bluetooth game
+controllers and searches for new ones while it is open:
 - To add one, hold its pair button until the light blinks fast; it appears as "New". Select pairs it, and lets
   it connect by itself from then on whenever it is switched on ("trusted").
 - Select on a paired one: connect, disconnect (this switches an Xbox Series controller off), trust, or remove.
@@ -29,8 +29,9 @@ It needs `bluetoothctl` (package `bluez`). Controllers with a cable or their own
 ## Using Clayfin
 
 **Start page:** My Media, Continue Watching, Next Up, the apps, and Recently Added per library.
-- Esc/Backspace (B on a controller) opens a menu to quit Clayfin, switch the profile or
-  manage the controllers.
+- The profile's picture opens a menu to quit Clayfin, switch the profile or manage the controllers; so does the
+  Xbox button of a controller (`quit_menu` in `keys.yml`), during a video as well. With `back_opens_menu: on` in
+  `config.yml`, Esc/Backspace (B on a controller) does it too.
 - Arrows select, Enter opens. In "Recently Added", Enter on a show starts its first unwatched episode.
 - Started videos resume where you left off. The position is sent to Jellyfin every 10 s, on stop, at the
   end, and at once after a seek, a pause or a change of track or volume.
@@ -98,7 +99,7 @@ WirePlumber), in steps of 5 up to 100%.
   fullscreen, the progress bar can be dragged (the preview follows the pointer), the wheel changes the
   volume, and an arrow left of the title stops it.
 
-**Controller:** D-pad or left stick (held, it repeats), A, B, X (search), Y (menu), Start (quit).
+**Controller:** D-pad or left stick (held, it repeats), A, B, X (search), Y (menu), Xbox button (menu to quit).
 
 ## Control from other devices
 

@@ -15,7 +15,11 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
 - Holding the share button of an Xbox Series controller ends an app and returns to Clayfin; other buttons can
   be set (`hold BTN_MODE` is the Xbox button). With an `apps` section in `/etc/clayfin/keys.yml`, add
   `hold KEY_RECORD` to its `close`.
-- Back on the start page (or on "Who is watching?") opens a menu to quit Clayfin or switch the profile.
+- A menu to quit Clayfin or switch the profile: with the profile's picture on the start page (instead of "Who is
+  watching?" directly), or with the Xbox button of a controller, also during a video. The key is the new action
+  `quit_menu` in `keys.yml`; an existing `/etc/clayfin/keys.yml` needs `quit_menu: [guide]` in place of
+  `quit: [start]` under `gamepad`.
+- `back_opens_menu: on` in `config.yml`: back opens that menu on the start page as well.
 - A page to pair, connect and remove Bluetooth controllers, in the same menu.
 - `deploy/install.sh` restarts `clayfin-power.service` if it runs, so that it uses its new script.
 - `controller: keys` for an app in `apps.yml` makes a controller a keyboard there: YouTube can be used with it.

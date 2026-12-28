@@ -303,6 +303,11 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
         return idle or paused;
     } else if (a == .quit) {
         running.* = false;
+    } else if (a == .quit_menu) {
+        browser.quitMenu(!idle);
+        mouse.stale = true;
+    } else if (!idle and browser.overVideo()) {
+        browser.handle(a);
     } else if (a == .stats) {
         stats.visible = !stats.visible;
         stats.reset();
@@ -351,7 +356,7 @@ fn perform(mpv: *c.mpv_handle, window: *c.SDL_Window, browser: *Browser, a: Acti
             .previous => jump(mpv, .previous),
             .next => jump(mpv, .next),
             .menu, .search => {},
-            .fullscreen, .stats, .quit, .volume_up, .volume_down, .mute => unreachable,
+            .fullscreen, .stats, .quit, .quit_menu, .volume_up, .volume_down, .mute => unreachable,
         }
     }
     return true;
@@ -815,6 +820,8 @@ fn layout(browser: *Browser, thumbs: *Images, w: f32, h: f32) c.Clay_RenderComma
     pause.beginFrame();
     if (idle) {
         browser.layout(w, h);
+    } else if (browser.overVideo()) {
+        browser.layoutOverVideo(w, h);
     } else if (overlay or anyOffer() or nearEnd()) {
         const s = h / 720; // same proportions on every screen
         const side: u16 = @intFromFloat(64 * s);
@@ -1290,7 +1297,9 @@ pub fn main(init: std.process.Init) !u8 {
                         c.SDL_BUTTON_LEFT, c.SDL_BUTTON_RIGHT => {
                             if (mouse.stale) continue;
                             const left = ev.button.button == c.SDL_BUTTON_LEFT;
-                            if (!idle) {
+                            if (!idle and browser.overVideo()) {
+                                if (left) if (mouse.pointed()) |t| browser.click(t, ev.button.clicks);
+                            } else if (!idle) {
                                 if (left) try clickVideo(mpv, window, ev.button.clicks);
                             } else {
                                 mouse.stale = true;

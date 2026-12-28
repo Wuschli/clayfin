@@ -96,6 +96,8 @@ const Menu = struct {
     sub_marked: usize = 0,
     /// The first visible track.
     sub_top: usize = 0,
+    /// The menu to leave Clayfin, over a video.
+    over_video: bool = false,
     /// The mouse wheel moved the list away from the selection.
     sub_pinned: bool = false,
     sub_wheel: f32 = 0,
@@ -490,7 +492,7 @@ pub const Browser = struct {
             .back => if (self.client.userId() != null) {
                 self.closePicker();
                 if (self.home == null) self.load(.home) else self.refresh();
-            } else self.openLeave(),
+            } else self.backAtRoot(),
             .add => self.startQuickConnect(),
             .chosen => |profile| {
                 const same = if (self.client.userId()) |id| std.mem.eql(u8, id, profile.id()) else false;
@@ -847,11 +849,51 @@ pub const Browser = struct {
 
     /// Closes the menu, also from within the tracks.
     fn dismiss(self: *Browser) void {
+        const over_video = if (self.menu) |menu| menu.over_video else false;
         self.closeMenu();
-        if (self.picker == null) self.pageFree();
+        if (self.picker == null and !over_video) self.pageFree();
     }
 
-    /// The menu to leave Clayfin, where back has no page to go to.
+    /// The same menu from the user's picture, on the entry that is about it.
+    fn openProfileMenu(self: *Browser) void {
+        self.message = "";
+        self.openLeave();
+        const menu = &self.menu.?;
+        menu.selected = std.mem.indexOfScalar(Entry, menu.entries[0..menu.count], .profiles) orelse 0;
+    }
+
+    /// Back, where there is no page to go to.
+    fn backAtRoot(self: *Browser) void {
+        if (self.client.config.back_opens_menu) self.openLeave();
+    }
+
+    /// The key for the menu to leave Clayfin; again, it closes it.
+    pub fn quitMenu(self: *Browser, over_video: bool) void {
+        if (self.menu) |menu| if (menu.entries[0] == .quit) return self.dismiss();
+        self.closeControllers();
+        self.closeMenu();
+        if (self.picker) |*picker| picker.removing = null;
+        self.openLeave();
+        if (!over_video) return;
+        // The other pages cannot be shown over a video.
+        const menu = &self.menu.?;
+        menu.over_video = true;
+        menu.count = 0;
+        menu.add(.quit);
+        menu.add(.cancel);
+    }
+
+    /// Whether the menu is open over a video, and gets the keys.
+    pub fn overVideo(self: *const Browser) bool {
+        return if (self.menu) |menu| menu.over_video else false;
+    }
+
+    pub fn layoutOverVideo(self: *Browser, w: f32, h: f32) void {
+        _ = self.frame.reset(.retain_capacity);
+        self.layoutMenu(&self.menu.?, w, h, h / 720);
+    }
+
+    /// The menu to leave Clayfin.
     fn openLeave(self: *Browser) void {
         self.menu = .leave(self.picker == null and self.home != null and self.client.usesProfiles());
     }
@@ -957,7 +999,7 @@ pub const Browser = struct {
         switch (target) {
             .back => self.act(.back),
             .search => self.act(.search),
-            .profiles => self.openPicker(),
+            .profiles => self.openProfileMenu(),
             .retry => self.act(.select),
             .field => self.search.?.focus = .field,
             .key => |key| {
@@ -1066,7 +1108,7 @@ pub const Browser = struct {
         if (self.quick != null) {
             // Back to the profiles, if Quick Connect was to add one.
             if (action != .back) return;
-            if (profiles.len() == 0) return self.openLeave();
+            if (profiles.len() == 0) return self.backAtRoot();
             self.quick.?.deinit();
             self.quick = null;
             return self.openPicker();
@@ -1087,13 +1129,13 @@ pub const Browser = struct {
             if (action == .back and (self.home != null or self.search != null)) {
                 self.cancel();
                 self.refresh();
-            } else if (action == .back) self.openLeave();
+            } else if (action == .back) self.backAtRoot();
             return;
         }
         if (self.currentPage() == .search) return self.handleSearch(action);
         if (action == .search) return self.openSearch();
         if (self.currentPage() == .list) return self.handleList(action);
-        if (action == .back) return self.openLeave();
+        if (action == .back) return self.backAtRoot();
         if (self.home == null) {
             if (action == .select) self.load(.home); // retry
             return;
@@ -1109,7 +1151,7 @@ pub const Browser = struct {
             .down => self.row = @min(self.row + 1, rows.len - 1),
             .left, .right => self.moveInRow(row, action == .right),
             .select => {
-                if (self.onButton(row.*)) return if (self.button == .search) self.openSearch() else self.openPicker();
+                if (self.onButton(row.*)) return if (self.button == .search) self.openSearch() else self.openProfileMenu();
                 const item = row.items[row.selected];
                 if (appIndex(item)) |i| {
                     self.launch = i;

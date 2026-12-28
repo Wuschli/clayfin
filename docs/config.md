@@ -52,6 +52,9 @@
 **Dimming:** paused or on the start page, the picture dims after `dim_after` minutes without a key (against
 burn-in); the next key only brings it back.
 
+**Menu to quit:** `back_opens_menu: on` opens it with back too, on the start page and others without a page to go
+back to. Off by default: then only with the profile's picture and the key `quit_menu` in `keys.yml`.
+
 **Wake-on-LAN**
 - The packet goes as a broadcast to port 9 and 7 of the local network.
 - Server: Wake-on-LAN on in the BIOS and the network card (`ethtool -s eth0 wol g`).
