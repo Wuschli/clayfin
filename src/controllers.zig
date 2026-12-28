@@ -408,22 +408,34 @@ pub const Controllers = struct {
         }
     }
 
-    /// The kernel tells nobody when a battery changes. In a task of its own, as
-    /// it may ask the controller first.
+    /// Neither bluetoothctl nor the kernel tells when a battery changes, and an
+    /// Xbox Series controller says 50% for some seconds after it connected. In a
+    /// task of its own, as the kernel may ask the controller first.
     fn watchBatteries(self: *Controllers) void {
-        while (true) {
+        var round: usize = 0;
+        while (true) : (round += 1) {
             self.io.sleep(.fromSeconds(1), .awake) catch return;
             var asked: [8][17]u8 = undefined;
             var n: usize = 0;
+            var bluez: [8][17]u8 = undefined;
+            var bluez_n: usize = 0;
             {
                 self.mutex.lockUncancelable(self.io);
                 defer self.mutex.unlock(self.io);
                 for (self.model.devices[0..self.model.len]) |*d| {
-                    if (!d.connected or !d.shown() or d.battery != null or n == asked.len) continue;
-                    asked[n] = d.address;
-                    n += 1;
+                    if (!d.connected or !d.shown()) continue;
+                    if (d.battery != null) {
+                        if (bluez_n == bluez.len) continue;
+                        bluez[bluez_n] = d.address;
+                        bluez_n += 1;
+                    } else if (n < asked.len) {
+                        asked[n] = d.address;
+                        n += 1;
+                    }
                 }
             }
+            // The answer comes to `talk`.
+            if (round % 3 == 2) for (bluez[0..bluez_n]) |address| self.send("info {s}\n", .{address});
             var changed = false;
             for (asked[0..n]) |address| {
                 const percent = kernelBattery(self.io, "/sys/class/power_supply", address);
