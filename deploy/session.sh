@@ -216,7 +216,7 @@ handle_keys() {
 # and logins.
 end_app() {
     local children
-    children=$(pgrep -P "$1")
+    children=$(programs "$1")
     if [[ -n $children ]]; then
         # shellcheck disable=SC2086
         kill -TERM $children 2>/dev/null
@@ -232,6 +232,18 @@ end_app() {
     done
     kill -KILL -- "-$1" 2>/dev/null
     return 0
+}
+
+# The programs process $1 started. For a Flatpak those inside its sandbox: bwrap
+# around them does not pass a signal on.
+programs() {
+    local pid name inside
+    for pid in $(pgrep -P "$1"); do
+        name= inside=
+        read -r name 2>/dev/null <"/proc/$pid/comm"
+        [[ $name == bwrap ]] && inside=$(programs "$pid")
+        echo "${inside:-$pid}"
+    done
 }
 
 # Whether one of the processes still runs.

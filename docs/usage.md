@@ -124,6 +124,8 @@ after Next Up:
   user; `flatpak run --no-documents-portal <id>` avoids that. If one starts only after a minute when it was
   ended shortly before, it waits for a desktop portal that ended with its display; `--no-session-bus` avoids
   that, for programs that do not need D-Bus (Moonlight does not).
+- Moonlight passes the share button on, and Sunshine makes it the Xbox button. An `SDL_GAMECONTROLLERCONFIG`
+  mapping without `misc1` (Moonlight logs the one in use) keeps it for returning to Clayfin.
 - Clayfin cannot hand over the screen itself: `deploy/session.sh` runs Clayfin, starts the app when Clayfin
   quits with code 10, and Clayfin again when the app ends. Without the script (as with `./run.sh`) the apps
   are hidden. On the desktop, `./run-apps.sh` runs Clayfin through the script with `apps-local.yml`, whose
