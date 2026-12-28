@@ -13,6 +13,9 @@ set -u
 
 CLAYFIN=${CLAYFIN:-/opt/clayfin/bin/clayfin}
 HOLD_US=500000 # how long `hold` keys are held, as in Clayfin
+# Buttons of a controller longer: the app gets them too, and Steam has the guide
+# button for its menu and, with another button, for shortcuts.
+HOLD_PAD_US=1000000
 export CLAYFIN_LAUNCH="${XDG_RUNTIME_DIR:-/tmp}/clayfin-launch"
 QUIT="$CLAYFIN_LAUNCH.quit"
 # Keys the app gets as other keys, by evdev code ("from=to", 0 is none), for
@@ -51,7 +54,7 @@ bind() {
 # The defaults, then the section `apps` of the keys file $1, if it has one.
 load_keys() {
     local section= line
-    bind close "KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK"
+    bind close "KEY_HOMEPAGE, hold KEY_ESC, hold KEY_BACK, hold BTN_MODE"
     bind quit "KEY_POWER"
     bind volume_up "KEY_VOLUMEUP"
     bind volume_down "KEY_VOLUMEDOWN"
@@ -182,20 +185,21 @@ handle_keys() {
             continue
         fi
         ((status == 0)) || return 0
-        [[ $line =~ \((KEY_[A-Z0-9_]+)\),\ value\ ([012]) ]] || continue
+        [[ $line =~ \(((KEY|BTN)_[A-Z0-9_]+)\),\ value\ ([012]) ]] || continue
         key=${BASH_REMATCH[1]}
         # When a key that can be held went down and up, to see in the journal
         # how long it was.
-        if [[ -n ${HELD[$key]:-} && ${BASH_REMATCH[2]} != 2 ]]; then
-            if [[ ${BASH_REMATCH[2]} == 1 ]]; then echo "session: $key down"; else echo "session: $key up"; fi
+        if [[ -n ${HELD[$key]:-} && ${BASH_REMATCH[3]} != 2 ]]; then
+            if [[ ${BASH_REMATCH[3]} == 1 ]]; then echo "session: $key down"; else echo "session: $key up"; fi
         fi
-        if [[ ${BASH_REMATCH[2]} == 2 ]]; then # held down: only the volume repeats
+        if [[ ${BASH_REMATCH[3]} == 2 ]]; then # held down: only the volume repeats
             [[ ${TAP[$key]:-} == volume_* && $key != "$pending" ]] && act "${TAP[$key]}" "$app" "$key repeated"
-        elif [[ ${BASH_REMATCH[2]} == 1 ]]; then
+        elif [[ ${BASH_REMATCH[3]} == 1 ]]; then
             pending=
             if [[ -n ${HELD[$key]:-} ]]; then
                 pending=$key
                 deadline=$((${EPOCHREALTIME/[.,]/} + HOLD_US))
+                [[ $key == BTN_* ]] && deadline=$((deadline - HOLD_US + HOLD_PAD_US))
             elif [[ -n ${TAP[$key]:-} ]]; then
                 act "${TAP[$key]}" "$app" "$key"
             fi

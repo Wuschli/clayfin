@@ -132,6 +132,8 @@ after Next Up:
 
 Keys while an app runs (section `apps` of `keys.yml`), by default:
 - Home (on the remote a long press of Back), or holding Escape or Back: end the app.
+- Holding the Xbox (guide) button of a controller for a second: end the app. The app gets the button too, so a
+  short press still opens Steam's menu; pressed together with another button, it does not end the app.
 - Power: end the app and the session.
 - Volume keys: change the system's volume as in Clayfin, shown in the same indicator on top of the app.
 - Back becomes Escape in the app, so a browser goes back in its web app, not in its history; Home reaches only

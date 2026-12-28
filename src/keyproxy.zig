@@ -11,6 +11,7 @@
 //! With `--no-mouse` it also takes the mice, touchpads and wheels (the remote's
 //! air mouse as well) and passes on only their keys, so the app gets no pointer
 //! and nothing scrolls.
+//! Game controllers stay with the app; their buttons are only reported.
 const std = @import("std");
 const linux = std.os.linux;
 const IOCTL = linux.IOCTL;
@@ -30,6 +31,13 @@ const REL_HWHEEL_HI_RES = 12;
 const ABS_X = 0;
 const BTN_LEFT = 0x110;
 const BTN_TOUCH = 0x14a;
+const KEY_HOMEPAGE = 172;
+const BTN_MODE = 0x13c;
+/// The buttons of a controller from 0x130 on, as evtest names them.
+const pad_buttons = [_][]const u8{
+    "BTN_SOUTH", "BTN_EAST", "BTN_C",      "BTN_NORTH", "BTN_WEST", "BTN_Z",      "BTN_TL",     "BTN_TR",
+    "BTN_TL2",   "BTN_TR2",  "BTN_SELECT", "BTN_START", "BTN_MODE", "BTN_THUMBL", "BTN_THUMBR",
+};
 
 const InputEvent = extern struct {
     sec: isize,
@@ -98,6 +106,8 @@ const Device = struct {
     fd: i32,
     /// The virtual keyboard, or -1.
     out: i32 = -1,
+    /// A game controller: only watched, never taken over.
+    pad: bool = false,
 
     fn nodeName(d: *const Device) []const u8 {
         return d.name[0..d.name_len];
@@ -106,7 +116,7 @@ const Device = struct {
 
 pub const KeyName = *const fn (code: u32) ?[]const u8;
 
-/// Devices in /dev/input that are no pointer, by name and inode, so that a scan
+/// Devices in /dev/input that are not used, by name and inode, so that a scan
 /// does not open them again: closing one takes 10 to 50 ms (the kernel waits
 /// for RCU), and keys wait meanwhile. With 20 devices, a release of Back came
 /// half a second late and counted as held.
@@ -190,14 +200,16 @@ fn monotonicMs() i64 {
     return @as(i64, ts.sec) * 1000 + @divTrunc(ts.nsec, 1_000_000);
 }
 
-/// Takes over keyboards not seen yet, and without `mouse` also pointers.
+/// Takes over keyboards not seen yet, and without `mouse` also pointers, and
+/// watches game controllers.
 fn scan(io: std.Io, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool, skipped: *Skipped) void {
     scanDir(io, by_id, devices, count, map, mouse, uinput_ok, skipped);
-    // Pointers are not always in by-id (a touchpad), and not always called so.
-    if (!mouse) scanDir(io, "/dev/input", devices, count, map, mouse, uinput_ok, skipped);
+    // Pointers are not always in by-id (a touchpad), and not always called so;
+    // controllers are not with Bluetooth.
+    scanDir(io, "/dev/input", devices, count, map, mouse, uinput_ok, skipped);
 }
 
-/// In `by_id` the keyboards, in /dev/input the pointers.
+/// In `by_id` the keyboards, in /dev/input the pointers and controllers.
 fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, count: *usize, map: *const Map, mouse: bool, uinput_ok: *bool, skipped: *Skipped) void {
     const keyboards = std.mem.eql(u8, dir_path, by_id);
     var dir = std.Io.Dir.openDirAbsolute(io, dir_path, .{ .iterate = true }) catch return;
@@ -226,9 +238,16 @@ fn scanDir(io: std.Io, dir_path: []const u8, devices: *[max_devices]Device, coun
         @memcpy(d.name[0..node.len], node);
         d.name_len = node.len;
         // Pointers that are keyboards too came already from by-id.
-        if (!keyboards and (own(d.fd) or !pointer(d.fd))) {
+        d.pad = !keyboards and gamepad(d.fd);
+        if (!keyboards and !d.pad and (mouse or own(d.fd) or !pointer(d.fd))) {
             _ = linux.close(d.fd);
             if (ino) |i| skipped.add(node, i);
+            continue;
+        }
+        if (d.pad) {
+            std.log.info("key-proxy: {s} (controller, only watched)", .{node});
+            devices[count.*] = d;
+            count.* += 1;
             continue;
         }
         if (uinput_ok.*) {
@@ -258,6 +277,28 @@ fn own(fd: i32) bool {
     var name: [80]u8 = @splat(0);
     if (linux.errno(linux.ioctl(fd, EVIOCGNAME, @intFromPtr(&name))) != .SUCCESS) return false;
     return std.mem.eql(u8, std.mem.sliceTo(&name, 0), label);
+}
+
+/// Whether the device is a game controller with a guide button.
+fn gamepad(fd: i32) bool {
+    var keys: [KEY_CNT / 8]u8 = @splat(0);
+    _ = linux.ioctl(fd, EVIOCGBIT(EV_KEY), @intFromPtr(&keys));
+    return isGamepad(&keys);
+}
+
+fn isGamepad(keys: []const u8) bool {
+    for ([_]usize{ 0x130, BTN_MODE }) |code| {
+        if (keys[code / 8] >> @intCast(code % 8) & 1 == 0) return false;
+    }
+    return true;
+}
+
+/// The name a controller's button is reported with, null for other keys. Some
+/// send their guide button as KEY_HOMEPAGE, which on a remote ends the app at once.
+fn padButton(code: u16) ?[]const u8 {
+    if (code == KEY_HOMEPAGE) return "BTN_MODE";
+    if (code < 0x130 or code - 0x130 >= pad_buttons.len) return null;
+    return pad_buttons[code - 0x130];
 }
 
 /// Whether the device moves a pointer or scrolls: a mouse, touchpad or touch
@@ -351,6 +392,12 @@ fn forward(d: *Device, map: *const Map, mouse: bool, key_name: KeyName, w: *std.
         }
         if (r == 0) return false;
         const got = events[0 .. r / @sizeOf(InputEvent)];
+        if (d.pad) {
+            for (got) |e| if (e.type == EV_KEY) if (padButton(e.code)) |name| {
+                w.print("Event: type 1 (EV_KEY), code {d} ({s}), value {d}\n", .{ e.code, name, e.value }) catch {};
+            };
+            continue;
+        }
         // Whether the movement or a button of a pointer was left out.
         var dropped = false;
         for (got) |*e| {
@@ -430,6 +477,23 @@ test isPointer {
     keys[BTN_TOUCH / 8] |= 1 << (BTN_TOUCH % 8);
     try std.testing.expect(isPointer(&none, &abs, &keys));
     try std.testing.expect(!isPointer(&none, &none, &none));
+}
+
+test isGamepad {
+    var keys: [KEY_CNT / 8]u8 = @splat(0);
+    keys[0x130 / 8] |= 1;
+    try std.testing.expect(!isGamepad(&keys)); // no guide button
+    keys[BTN_MODE / 8] |= 1 << (BTN_MODE % 8);
+    try std.testing.expect(isGamepad(&keys));
+}
+
+test padButton {
+    try std.testing.expectEqualStrings("BTN_SOUTH", padButton(0x130).?);
+    try std.testing.expectEqualStrings("BTN_MODE", padButton(BTN_MODE).?);
+    try std.testing.expectEqualStrings("BTN_THUMBR", padButton(0x13e).?);
+    try std.testing.expectEqualStrings("BTN_MODE", padButton(KEY_HOMEPAGE).?);
+    try std.testing.expectEqual(null, padButton(0x13f));
+    try std.testing.expectEqual(null, padButton(167)); // the share button
 }
 
 test pointerKey {
