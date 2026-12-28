@@ -19,7 +19,10 @@ const Device = struct {
     /// May connect on its own when it is switched on.
     trusted: bool = false,
     connected: bool = false,
+    /// In percent, from BlueZ (Bluetooth LE).
     battery: ?u8 = null,
+    /// The same from the kernel, for older controllers.
+    kernel_battery: ?u8 = null,
 
     fn name(self: *const Device) []const u8 {
         return if (self.name_len > 0) self.name_buf[0..self.name_len] else &self.address;
@@ -57,7 +60,10 @@ const Device = struct {
             self.trusted = yes;
         } else if (std.mem.eql(u8, property, "Connected")) {
             self.connected = yes;
-            if (!yes) self.battery = null;
+            if (!yes) {
+                self.battery = null;
+                self.kernel_battery = null;
+            }
         } else if (std.mem.eql(u8, property, "Battery Percentage")) {
             // "0x64 (100)"
             const open = std.mem.indexOfScalar(u8, value, '(') orelse return false;
@@ -241,6 +247,47 @@ fn clean(line: []u8) []const u8 {
     return std.mem.trimEnd(u8, out, " ");
 }
 
+/// What the kernel knows in `path`: a driver's battery has the controller's
+/// address in its name, as "hid-98:7a:14:98:99:0a-battery".
+fn kernelBattery(io: std.Io, path: []const u8, address: [17]u8) ?u8 {
+    var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return null;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |entry| {
+        if (std.ascii.indexOfIgnoreCase(entry.name, &address) == null) continue;
+        var name: [128]u8 = undefined;
+        const file = std.fmt.bufPrint(&name, "{s}/capacity", .{entry.name}) catch continue;
+        var buf: [16]u8 = undefined;
+        const text = dir.readFile(io, file, &buf) catch continue;
+        const percent = std.fmt.parseInt(u8, std.mem.trim(u8, text, " \n"), 10) catch continue;
+        // 0: not reported yet, as it is switched on.
+        if (percent > 0 and percent <= 100) return percent;
+    }
+    return null;
+}
+
+test kernelBattery {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][2][]const u8{
+        .{ "hid-98:7a:14:98:99:0a-battery", "52\n" },
+        .{ "ps-controller-battery-aa:bb:cc:00:11:22", "0\n" },
+        .{ "BAT0", "77\n" },
+    }) |battery| {
+        try tmp.dir.createDirPath(io, battery[0]);
+        var sub = try tmp.dir.openDir(io, battery[0], .{});
+        defer sub.close(io);
+        try sub.writeFile(io, .{ .sub_path = "capacity", .data = battery[1] });
+    }
+    var buf: [64]u8 = undefined;
+    const path = try std.fmt.bufPrint(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    try std.testing.expectEqual(52, kernelBattery(io, path, "98:7A:14:98:99:0A".*));
+    try std.testing.expectEqual(null, kernelBattery(io, path, "AA:BB:CC:00:11:22".*));
+    try std.testing.expectEqual(null, kernelBattery(io, path, "0C:35:26:D2:3B:C6".*));
+    try std.testing.expectEqual(null, kernelBattery(io, "/nonexistent", "0C:35:26:D2:3B:C6".*));
+}
+
 /// What can be done with a paired controller.
 const Choice = enum {
     connect,
@@ -265,6 +312,7 @@ pub const Controllers = struct {
     /// Wakes the main loop. Called from the task.
     wake: *const fn () void,
     task: ?std.Io.Future(void) = null,
+    battery_task: ?std.Io.Future(void) = null,
     /// For `model` and `input`.
     mutex: std.Io.Mutex = .init,
     model: Model = .{},
@@ -290,10 +338,13 @@ pub const Controllers = struct {
             self.message = "Bluetooth is not available.";
             return;
         };
+        self.battery_task = self.io.concurrent(watchBatteries, .{self}) catch null;
     }
 
     /// Ends bluetoothctl, and with it the search and a pairing in progress.
     pub fn deinit(self: *Controllers) void {
+        if (self.battery_task) |*task| task.cancel(self.io);
+        self.battery_task = null;
         if (self.task) |*task| task.cancel(self.io);
         self.task = null;
     }
@@ -351,6 +402,39 @@ pub const Controllers = struct {
                 .trust_and_connect => self.send("trust {s}\nconnect {s}\n", .{ result.address, result.address }),
             }
             if (result.changed) {
+                self.changed.store(true, .release);
+                self.wake();
+            }
+        }
+    }
+
+    /// The kernel tells nobody when a battery changes. In a task of its own, as
+    /// it may ask the controller first.
+    fn watchBatteries(self: *Controllers) void {
+        while (true) {
+            self.io.sleep(.fromSeconds(1), .awake) catch return;
+            var asked: [8][17]u8 = undefined;
+            var n: usize = 0;
+            {
+                self.mutex.lockUncancelable(self.io);
+                defer self.mutex.unlock(self.io);
+                for (self.model.devices[0..self.model.len]) |*d| {
+                    if (!d.connected or !d.shown() or d.battery != null or n == asked.len) continue;
+                    asked[n] = d.address;
+                    n += 1;
+                }
+            }
+            var changed = false;
+            for (asked[0..n]) |address| {
+                const percent = kernelBattery(self.io, "/sys/class/power_supply", address);
+                self.mutex.lockUncancelable(self.io);
+                defer self.mutex.unlock(self.io);
+                const d = self.model.find(&address) orelse continue;
+                if (!d.connected or d.kernel_battery == percent) continue;
+                d.kernel_battery = percent;
+                changed = true;
+            }
+            if (changed) {
                 self.changed.store(true, .release);
                 self.wake();
             }
@@ -508,7 +592,7 @@ pub const Controllers = struct {
         if (!d.paired) return "New: select to pair";
         const state = if (d.connected) "Connected" else "Not connected";
         const trust = if (d.trusted) "" else "  ·  not trusted";
-        if (d.battery) |b| return std.fmt.allocPrint(a, "{s}  ·  battery {d}%{s}", .{ state, b, trust }) catch state;
+        if (d.battery orelse d.kernel_battery) |b| return std.fmt.allocPrint(a, "{s}  ·  battery {d}%{s}", .{ state, b, trust }) catch state;
         return std.fmt.allocPrint(a, "{s}{s}", .{ state, trust }) catch state;
     }
 
