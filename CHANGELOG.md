@@ -11,6 +11,7 @@ in `/etc/clayfin`, so new keys have to be added there by hand (see [Update](docs
 
 - The clock at the top right of the start page, the library pages, the search, the profiles and Quick
   Connect.
+- The left stick of a controller moves the selection like the D-pad, and repeats while it is held.
 - Fixed: Flatpak programs in `apps.yml` did not start ("bwrap: Unexpected capabilities but not setuid").
 
 ## 0.1.0 (2026-12-15)

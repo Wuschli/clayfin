@@ -85,7 +85,7 @@ WirePlumber), in steps of 5 up to 100%.
   fullscreen, the progress bar can be dragged (the preview follows the pointer), the wheel changes the
   volume, and an arrow left of the title stops it.
 
-**Controller:** D-pad, A, B, X (search), Y (menu), Start (quit).
+**Controller:** D-pad or left stick (held, it repeats), A, B, X (search), Y (menu), Start (quit).
 
 ## Control from other devices
 

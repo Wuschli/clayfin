@@ -13,6 +13,7 @@ const Images = @import("images.zig").Images;
 const Reporter = @import("reporter.zig").Reporter;
 const tracks = @import("tracks.zig");
 const stats = @import("stats.zig");
+const stick = @import("stick.zig");
 const volume = @import("volume.zig");
 const state = @import("state.zig");
 const hidden = @import("hidden.zig");
@@ -1191,6 +1192,7 @@ pub fn main(init: std.process.Init) !u8 {
         if (controlsHide()) deadline = hide_at;
         if (volume.hide_at != 0) deadline = @min(deadline, volume.hide_at);
         if (held) |hold| deadline = @min(deadline, hold.at);
+        deadline = @min(deadline, stick.deadline());
         if (seek.target != null) deadline = @min(deadline, seek.send_at);
         if (notice_until != 0) deadline = @min(deadline, notice_until);
         if (start_after_switch != 0) deadline = @min(deadline, start_after_switch);
@@ -1249,7 +1251,16 @@ pub fn main(init: std.process.Init) !u8 {
                     action = pressed(&browser, true, ev.gbutton.button, keymap.findButton(ev.gbutton.button));
                 },
                 c.SDL_EVENT_GAMEPAD_BUTTON_UP => action = released(true, ev.gbutton.button),
+                c.SDL_EVENT_GAMEPAD_AXIS_MOTION => stick.moved(ev.gaxis.which, ev.gaxis.axis, ev.gaxis.value),
+                c.SDL_EVENT_GAMEPAD_UPDATE_COMPLETE => if (stick.settled(ev.gdevice.which, c.SDL_GetTicks())) |a| {
+                    held = null;
+                    if (pause.activity()) {
+                        stick.pause(); // it only brought the picture back
+                        dirty = true;
+                    } else action = a;
+                },
                 c.SDL_EVENT_GAMEPAD_ADDED => _ = c.SDL_OpenGamepad(ev.gdevice.which),
+                c.SDL_EVENT_GAMEPAD_REMOVED => stick.removed(ev.gdevice.which),
                 c.SDL_EVENT_MOUSE_MOTION => if (mouse.enabled) {
                     if (pause.activity()) dirty = true;
                     const density = c.SDL_GetWindowPixelDensity(window);
@@ -1436,6 +1447,10 @@ pub fn main(init: std.process.Init) !u8 {
             held = null;
             if (canHold(&browser, hold.hold) and try perform(mpv, window, &browser, hold.hold, &running)) dirty = true;
         };
+        if (stick.repeated(c.SDL_GetTicks())) |a| if (start_after_switch == 0) {
+            _ = pause.activity(); // held for long, it keeps the picture bright
+            if (try perform(mpv, window, &browser, a, &running)) dirty = true;
+        };
         if (seek.due()) |t| {
             if (!idle) seekTo(mpv, t);
             dirty = true;
@@ -1537,6 +1552,7 @@ test {
     _ = @import("remote.zig");
     _ = @import("scroll.zig");
     _ = @import("stats.zig");
+    _ = @import("stick.zig");
     _ = @import("tracks.zig");
     _ = @import("volume.zig");
     _ = @import("wol.zig");
