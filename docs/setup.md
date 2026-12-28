@@ -114,15 +114,17 @@ For Debian 13 on x86_64, each [release](https://github.com/Wuschli/clayfin/relea
    - When it stops, the TV's signal is switched off (see [The TV's signal](#the-tvs-signal)).
    - `quit: [Q, Power]` in `keys.yml` ends it.
 
-9. Optional: start Clayfin with the power key of the remote or with a controller. `clayfin-power.service` watches all keyboard
-   devices with `evtest`, also ones plugged in later (only some:
+9. Optional: start Clayfin with the power key of the remote or with a controller. `clayfin-power.service`
+   watches all keyboard devices with `evtest`, also ones plugged in later (only some:
    `DEVICES="/dev/input/by-id/usb-MyRemote-*-event-kbd"` in `/etc/clayfin/power-key.conf`). While Clayfin
-   runs, the key quits it through `keys.yml`; if it is still running 10 s later, the service stops it.
-   It also starts Clayfin when a game controller connects, so when it is switched on, or when its Xbox button
-   is tapped; not within 10 s after Clayfin quit, as a controller may connect again by itself then.
-   When Clayfin stops, Bluetooth controllers are disconnected (`controllers-off.sh`, 2 s after the stop), which
-   switches an Xbox Series controller off. For it to connect again when switched on, it has to be trusted:
-   [Controllers](usage.md#controllers) in Clayfin does that when it pairs one. `CONTROLLER=off` in the same file turns both off.
+   runs, the key quits it through `keys.yml`; if it is still running 10 s later, the service stops it. It also
+   starts Clayfin when a game controller connects, so when it is switched on, or when its Xbox button is
+   tapped; not within 10 s after Clayfin quit, as a controller may connect again by itself then. When Clayfin
+   stops, Bluetooth controllers are disconnected (`controllers-off.sh`, 2 s after the stop), which switches an
+   Xbox Series controller off. Older Xbox controllers blink and search for a while first; Bluetooth has no
+   command to switch them off, only holding their Xbox button for about 6 s does it at once. For it to connect
+   again when switched on, it has to be trusted: [Controllers](usage.md#controllers) in Clayfin does that when
+   it pairs one. `CONTROLLER=off` in the same file turns both off.
    logind switches the machine off with the power key by default, so turn that off first:
 
        printf '[Login]\nHandlePowerKey=ignore\n' | sudo tee /etc/systemd/logind.conf.d/power-key.conf
